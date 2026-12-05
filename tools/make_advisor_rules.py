@@ -40,6 +40,9 @@ total = hit = 0
 for f in sorted(glob.glob(str(M / "common/characters/*.txt"))):
     raw = open(f, "rb").read(); bom = raw.startswith(b"\xef\xbb\xbf")
     t = raw.decode("utf-8-sig").replace("\r\n", "\n"); crlf = b"\r\n" in raw
+    # Older runs could append the marker immediately before an original closing
+    # brace, commenting it out. Restore those braces before removing old rules.
+    t = re.sub(re.escape(MARK) + r"([ \t]*\}+)", lambda m: MARK + "\n" + m.group(1), t)
     t, nold = re.subn(r"\n[ \t]*(?:available = \{ )?NOT = \{[^\n]*?\}(?: \})? " + re.escape(MARK) + r"[^\n]*", "", t)   # old rules are rebuilt
     out, pos, changed = [], 0, bool(nold)
     for m in re.finditer(r"advisor\s*=\s*\{", t):
@@ -57,7 +60,10 @@ for f in sorted(glob.glob(str(M / "common/characters/*.txt"))):
         if len(gl) > 1: gov = f"OR = {{ {gov} }}"
         am = re.search(r"\n([ \t]*)available\s*=\s*\{", b)
         if am:   # existing available: the condition goes inside at its start
-            ins = am.end(); nb = b[:ins] + f"\n{am.group(1)}\tNOT = {{ {gov} }} {MARK}" + b[ins:]
+            ins = am.end()
+            remainder = b[ins:]
+            end_line = "" if remainder.startswith("\n") else "\n"
+            nb = b[:ins] + f"\n{am.group(1)}\tNOT = {{ {gov} }} {MARK}" + end_line + remainder
         else:
             im = re.search(r"\n([ \t]*)idea_token\s*=\s*[^\n]*", b)
             if not im: continue

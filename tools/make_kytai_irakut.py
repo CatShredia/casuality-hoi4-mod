@@ -7,6 +7,7 @@ from pathlib import Path
 
 import kytai_irakut_data as D
 import lore_data as L
+from musi_enclave_data import FORMER_ENCLAVES, MUSI_ENCLAVES
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--mod', default=L.DEFAULT_MOD)
@@ -42,7 +43,9 @@ if a.restore:
     for tag, (_, _, ids) in D.KYT.items():
         for sid in ids:
             replace_owner(sid, {'AFR', tag}, 'AFR')
-    for sid, (old, new) in D.ENCLAVES.items():
+    for sid, (old, new) in {**D.ENCLAVES, **FORMER_ENCLAVES}.items():
+        if sid in MUSI_ENCLAVES and not (states_dir / f'{sid}.txt').exists():
+            continue
         replace_owner(sid, {old, new}, old)
     raw = tags_file.read_bytes()
     text = raw.decode('utf-8-sig')
@@ -75,6 +78,24 @@ for tag, (_, _, ids) in D.KYT.items():
 for sid, (old, new) in D.ENCLAVES.items():
     replace_owner(sid, {old}, new)
 
+# Give the selected capital victory points their exact city names; generated
+# names may already be used elsewhere, so disambiguate those with their IDs.
+capital_cities = {4525: 'Тяньчжао', 3237: 'Чжаотай', 3875: 'Юйчжао',
+                  3198: 'Сичэн', 2631: 'Шаньцзин', 3436: 'Чжаочэн'}
+for lang in ('russian', 'english'):
+    p = M / f'localisation/{lang}/victory_points_l_{lang}.yml'
+    raw = p.read_bytes()
+    text = raw.decode('utf-8-sig')
+    for province, ru_name in capital_cities.items():
+        name = ru_name if lang == 'russian' else L.translit(ru_name)
+        pattern = r'(?m)^(\s*VICTORY_POINTS_(\d+):\d*\s+")([^"\r\n]+)(")'
+        def rename(match):
+            pid, old = int(match.group(2)), match.group(3)
+            new = name if pid == province else f'{name}-{pid}' if old == name else old
+            return match.group(1) + new + match.group(4)
+        text = re.sub(pattern, rename, text)
+    p.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
+
 base = (M / 'common/countries' / f"{info['tags']['AFR']}.txt").read_text(encoding='utf-8-sig')
 color_entries = []
 for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
@@ -86,8 +107,11 @@ for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
     color_entries.append(f'{tag} = {{\n\tcolor = rgb {{ {rgb[0]} {rgb[1]} {rgb[2]} }}\n\tcolor_ui = rgb {{ {rgb[0]} {rgb[1]} {rgb[2]} }}\n}}\n')
     text = re.sub(r'color\s*=\s*\{[^}]*\}', 'color = { %d %d %d }' % rgb, base, count=1)
     (M / f'common/countries/{tag}.txt').write_text(text, encoding='utf-8')
-    (M / f'common/characters/{tag}.txt').write_text(f'characters = {{\n\t{tag}_leader = {{\n\t\tname = "{leader}"\n\t\tcountry_leader = {{ ideology = oligarchism traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n\t{tag}_casuality_leader = {{\n\t\tname = "Казуал-Предводитель"\n\t\tcountry_leader = {{ ideology = casuality_ideology traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n}}\n', encoding='utf-8-sig')
-    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = neutrality last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ democratic = 10 fascism = 10 communism = 10 neutrality = 70 casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_2\noob = "{tag}_1936"\n', encoding='utf-8')
+    leader_ideology = 'marxism' if tag == 'X06' else 'oligarchism'
+    ruling_party = 'communism' if tag == 'X06' else 'neutrality'
+    popularity = 'democratic = 10 fascism = 10 communism = 60 neutrality = 20' if tag == 'X06' else 'democratic = 10 fascism = 10 communism = 10 neutrality = 70'
+    (M / f'common/characters/{tag}.txt').write_text(f'characters = {{\n\t{tag}_leader = {{\n\t\tname = "{leader}"\n\t\tcountry_leader = {{ ideology = {leader_ideology} traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n\t{tag}_casuality_leader = {{\n\t\tname = "Казуал-Предводитель"\n\t\tcountry_leader = {{ ideology = casuality_ideology traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n}}\n', encoding='utf-8-sig')
+    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = {ruling_party} last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ {popularity} casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_1\noob = "{tag}_1936"\n', encoding='utf-8')
     (M / f'history/units/{tag}_1936.txt').write_text(f'division_template = {{ name = "Militia Division" regiments = {{ infantry = {{ x = 0 y = 0 }} infantry = {{ x = 0 y = 1 }} infantry = {{ x = 1 y = 0 }} infantry = {{ x = 1 y = 1 }} }} }}\nunits = {{ division = {{ name = "{tag} 1st Militia" location = {prov} division_template = "Militia Division" start_experience_factor = 0.1 start_equipment_factor = 0.8 }} }}\n', encoding='utf-8')
     for d in ('gfx/flags', 'gfx/flags/medium', 'gfx/flags/small'):
         shutil.copyfile(M / d / 'AFR.tga', M / d / f'{tag}.tga')

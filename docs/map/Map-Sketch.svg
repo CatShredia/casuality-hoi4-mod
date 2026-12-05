@@ -94,6 +94,7 @@
 
   <!-- Магнолия (пустыня) и леса -->
   <polygon class="c" fill="#ecd9a0" points="1150,350 1240,350 1302,335 1302,640 1262,660 1212,690 1170,690 1170,510 1150,510"/> <!-- Магнолия -->
+  <path d="M1150,435 L1302,435" fill="none" stroke="#222" stroke-width="2"/> <!-- граница Первого улуса схематична -->
   <polygon class="c" fill="#b8a76a" points="942,548 1010,555 1075,525 1075,510 1170,510 1170,690 980,690 905,690 895,642 930,600"/> <!-- Сарайкумское Ханство -->
   <polygon class="c" fill="#c9744a" points="1302,335 1380,330 1450,310 1514,335 1519,590 1500,650 1420,655 1370,650 1302,640"/> <!-- Кытай -->
   <path d="M1150,440 L1302,440 M1170,600 L1302,600" stroke="#7a5a1a" stroke-width="1.5" stroke-dasharray="5 3" fill="none"/>
@@ -199,13 +200,13 @@
   <circle class="cap" cx="540" cy="410" r="3.5"/><text class="cl" x="546" y="414">Барбинсберг</text>
   <circle class="cap" cx="340" cy="540" r="3.5"/><text class="cl" x="346" y="544">Поридж-Сити</text>
 
-  <!-- Иностранные владения в Иракуте: условные маркеры существующих штатов, не границы -->
+  <!-- Иностранные владения в Иракуте: условные маркеры, не границы -->
   <rect x="954" y="785" width="7" height="7" fill="#b79ad0" stroke="#222"/>
   <rect x="1040" y="875" width="7" height="7" fill="#b79ad0" stroke="#222"/>
-  <rect x="1190" y="850" width="7" height="7" fill="#b79ad0" stroke="#222"/>
-  <rect x="1215" y="831" width="7" height="7" fill="#7fa7e0" stroke="#222"/>
+  <rect x="1200" y="864" width="5" height="5" fill="#b79ad0" stroke="#222"><title>Бриттан, штат 684</title></rect>
+  <rect x="1178" y="873" width="5" height="5" fill="#7fa7e0" stroke="#222"><title>Соевая Республика, штат 685</title></rect>
   <circle cx="1170" cy="862" r="5" fill="#b79ad0" stroke="#222"/>
-  <rect x="1230" y="836" width="9" height="9" fill="#7fa7e0" stroke="#222"/>
+  <rect x="1228" y="845" width="5" height="5" fill="#7fa7e0" stroke="#222"><title>Соевая Республика, штат 686</title></rect>
 
   <!-- реки и города (дополнено) -->
   <path class="river" d="M405,100 L415,170 L430,215 L440,256"/>
@@ -271,7 +272,7 @@
   <circle class="cap" cx="1215" cy="872" r="2.5"/><text class="cl" x="1221" y="876">Сингапара</text>
   <circle class="cap" cx="1238" cy="838" r="2.5"/><text class="cl" x="1232" y="842" style="text-anchor:end">Рангавади</text>
   <circle class="cap" cx="1240" cy="530" r="4.5"/><text class="cl" x="1247" y="534" style="font-weight:700">Улан-Батыр</text>
-  <text class="t tag" x="1245" y="478" style="font-size:14px">Магнолия</text><text class="t sm" x="1245" y="403">Первый улус</text><text class="t sm" x="1245" y="500">Третий улус</text><text class="t sm" x="1245" y="596">Второй улус</text><text class="t tag big" x="1450" y="485">Кытай</text><text class="t sm" x="1450" y="503">10 государств (границы в игре)</text>
+  <text class="t tag" x="1245" y="478" style="font-size:14px">Магнолия</text><text class="t sm" x="1245" y="403">Хангарский улус</text><text class="t sm" x="1245" y="500">Третий улус</text><text class="t sm" x="1245" y="596">Второй улус</text><text class="t tag big" x="1450" y="485">Кытай</text><text class="t sm" x="1450" y="503">10 государств (границы в игре)</text>
 
   <!-- Травинная, Соевая, Магнолия (4) -->
   <path class="river" d="M1180,958 L1190,985 L1185,1005"/>

@@ -9,6 +9,7 @@ Usage: python tools/make_goals.py [--mod PATH] [--pull]"""
 import argparse, re, shutil
 from pathlib import Path
 import lore_data as L
+from focus_graphics import shine
 
 # icon id (file gfx_src/goals/<id>.png) -> (ComfyUI source name, chosen variant)
 SRC = {"kazfocus_great": ("kazfocus_great", 2), "kazfocus_reform": ("kazfocus_reform", 1), "kazfocus_commie": ("kazfocus_commie", 1),
@@ -49,13 +50,6 @@ for i in SRC:
     shutil.copyfile(G / f"{i}.png", M / f"gfx/interface/goals/ktits_{i}.png")
 
 def tex(i): return f"gfx/interface/goals/ktits_{i}.png"
-def shine(name, t):   # copy of the vanilla shine sprite (goals_shine.gfx) [uncertain: mask from PNG, not checked in game]
-    anim = lambda rot: (f'\t\tanimation = {{\n\t\t\tanimationmaskfile = "{t}"\n\t\t\tanimationtexturefile = "gfx/interface/goals/shine_overlay.dds"\n'
-                        f'\t\t\tanimationrotation = {rot}\n\t\t\tanimationlooping = no\n\t\t\tanimationtime = 0.75\n\t\t\tanimationdelay = 0\n'
-                        f'\t\t\tanimationblendmode = "add"\n\t\t\tanimationtype = "scrolling"\n\t\t\tanimationrotationoffset = {{ x = 0.0 y = 0.0 }}\n'
-                        f'\t\t\tanimationtexturescale = {{ x = 1.0 y = 1.0 }}\n\t\t}}\n')
-    return (f'\tspriteType = {{\n\t\tname = "{name}_shine"\n\t\ttexturefile = "{t}"\n\t\teffectFile = "gfx/FX/buttonstate.lua"\n'
-            + anim(-90.0) + anim(90.0) + "\t}\n")
 sp = []
 for i in sorted(set(PREFIX.values())):
     n = f"GFX_goal_ktits_{i}"

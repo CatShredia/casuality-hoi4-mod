@@ -13,6 +13,7 @@ from PIL import Image
 import lore_data as L
 import invented_lore as INV
 import kytai_irakut_data as KID
+from musi_enclave_data import CUTS
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -67,14 +68,75 @@ check(not vp_out, "victory points: all lie in their own state", f"victory points
 # population against the lore
 tot = collections.Counter()
 for sid, s in states.items():
-    origin = KID.ENCLAVES[sid][0] if sid in KID.ENCLAVES else ('AFR' if s['owner'] in KID.KYT else s['owner'])
+    origin = KID.ENCLAVES[sid][0] if sid in KID.ENCLAVES else ('AFR' if s['owner'] in KID.KYT else 'TIW' if s['owner'] == 'X10' else s['owner'])
     tot[tag2lore.get(origin)] += s["manpower"]
 bad_pop = {lt: (round(tot[lt] / 1e6, 2), m) for lt, m in {**INV.INVENTED_POP, **L.LORE_POP}.items() if abs(tot[lt] - int(m * 1_000_000)) > 12}
 check(not bad_pop, f"population: {len(L.LORE_POP) + len(INV.INVENTED_POP)} original regions match their totals", f"population differs from the lore by original region (now, lore, millions): {bad_pop}")
 bad_kytai = [(sid, tag, states.get(sid, {}).get('owner')) for tag, (_, _, ids) in KID.KYT.items() for sid in ids if states.get(sid, {}).get('owner') != tag]
 bad_ports = [(sid, dest, states.get(sid, {}).get('owner')) for sid, (_, dest) in KID.ENCLAVES.items() if states.get(sid, {}).get('owner') != dest]
 check(not bad_kytai and all(tag in info['tags'] for tag in KID.KYT), 'Kytai: ten starting countries own all assigned states', f'Kytai: wrong owners or missing tags: {bad_kytai[:5]}')
+check('X10' in info['tags'] and all(
+    states.get(sid, {}).get('owner') == owner
+    for owner, assigned in [('X10', (22, 285, 315, 317, 407)), ('TIW', (180, 380, 381, 447))]
+    for sid in assigned
+), 'Magnolia: two countries own all assigned states', 'Magnolia: missing X10 or incorrect state ownership')
+for rel in ('common/country_tags/02_countries.txt', 'common/countries/colors.txt'):
+    data = (M / rel).read_bytes()
+    check(b'\xef\xbb\xbf' not in data, f'{rel}: no UTF-8 BOM', f'{rel}: UTF-8 BOM may corrupt tags or colours')
+check('AFR' in info['tags'], 'Kytai: AFR tag registered', 'Kytai: AFR tag missing')
+unity_events = (M / 'events/ktits_kytai_unity.txt').read_text(encoding='utf-8-sig', errors='ignore') if (M / 'events/ktits_kytai_unity.txt').is_file() else ''
+unity_actions = (M / 'common/on_actions/ktits_kytai_unity.txt').read_text(encoding='utf-8-sig', errors='ignore') if (M / 'common/on_actions/ktits_kytai_unity.txt').is_file() else ''
+check(all(x in unity_events for x in ('id = ktits_kytai.1', 'id = ktits_kytai.2', 'fire_only_once = yes')) and 'AFR = {' in unity_actions and 'X06 = {' in unity_actions and 'ktits_kytai_central_government' in unity_actions, 'Kytai: initial central-government marker and AFR/X06 events', 'Kytai: missing initial centre marker or start events')
+bad_magnolia_units = []
+for tag in ('TIW', 'X10'):
+    provinces = {p for s in states.values() if s['owner'] == tag for p in s['provs']}
+    for unitfile in (M / 'history/units').glob(f'{tag}_1936*.txt'):
+        for loc in re.findall(r'\blocation\s*=\s*(\d+)', unitfile.read_text(encoding='utf-8-sig')):
+            if int(loc) not in provinces:
+                bad_magnolia_units.append((tag, unitfile.name, loc))
+check(not bad_magnolia_units, 'Magnolia: starting units are in their own territory', f'Magnolia: misplaced starting units: {bad_magnolia_units[:5]}')
+for rel in ('common/names/00_names.txt', 'portraits/998_scientist_portraits.txt'):
+    path = M / rel
+    has_x10_entry = path.is_file() and len(re.findall(r'(?m)^X10\s*=\s*\{', path.read_text(encoding='utf-8-sig', errors='ignore'))) == 1
+    check(has_x10_entry, f'Magnolia: X10 has one entry in {rel}', f'Magnolia: X10 names or scientist portraits missing or duplicated in {rel}')
 check(not bad_ports, 'Irakut: five assigned states owned by Brittan and Soy Republic', f'Irakut: wrong owners: {bad_ports}')
+musi_port_positions = collections.defaultdict(list)
+musi_state_sites = collections.defaultdict(set)
+musi_checked_states = {sid for parent, _, _, new_sid, *_ in CUTS for sid in (parent, new_sid)}
+for line in (M / "map/buildings.txt").read_text(encoding="utf-8-sig").splitlines():
+    parts = line.split(";")
+    if len(parts) != 7 or int(parts[0]) not in musi_checked_states:
+        continue
+    sid = int(parts[0])
+    x, y = int(float(parts[2])), pv.shape[0] - 1 - int(float(parts[4]))
+    if not (0 <= x < pv.shape[1] and 0 <= y < pv.shape[0]):
+        continue
+    at_color = tuple(pv[y, x])
+    if parts[1] == "naval_base_spawn" and ptype.get(int(parts[6])) == "sea":
+        musi_port_positions[sid].append(at_color)
+    if parts[1] in {"air_base", "rocket_site_spawn"} and any(
+        at_color == cols[prov] for prov in states.get(sid, {}).get("provs", ())
+    ):
+        musi_state_sites[sid].add(parts[1])
+for parent, source, area, sid, pid, owner, color, first_row, spans in CUTS:
+    expected_area = sum(right - left + 1 for left, right in spans)
+    source_color = cols[source]
+    covered = all(np.all(pv[y, left:right + 1] == color)
+                  for y, (left, right) in enumerate(spans, first_row))
+    count = int(np.count_nonzero(np.all(pv == color, axis=2)))
+    remainder = int(np.count_nonzero(np.all(pv == source_color, axis=2)))
+    check(count == expected_area and remainder + count == area and covered
+          and states.get(parent, {}).get('owner') == 'AJA'
+          and source in states.get(parent, {}).get('provs', ())
+          and states.get(sid, {}).get('provs') == [pid] and pid < len(cols) and cols[pid] == color,
+          f'Musi: state {sid} has its coastal cut and {parent} belongs to Musi',
+          f'Musi: wrong area, province or remaining owner at {parent}/{sid}')
+    check(source_color in musi_port_positions[parent] and color in musi_port_positions[sid],
+          f'Musi: provinces {source}/{pid} have coastal port placements',
+          f'Musi: missing port placement in provinces {source}/{pid}')
+    check(all(musi_state_sites[state] == {"air_base", "rocket_site_spawn"} for state in (parent, sid)),
+          f'Musi: states {parent}/{sid} have air base and rocket site placements',
+          f'Musi: missing air base or rocket site placements in states {parent}/{sid}')
 bad_cores = []
 for tag, (_, _, ids) in KID.KYT.items():
     for sid in ids:
@@ -162,6 +224,14 @@ for tag, lt in info["tag2lore"].items():
     h = glob.glob(str(M / "history/countries" / f"{tag} - *.txt"))
     if lt not in ("FIG", "LED") and h and not re.search(r"(?m)^add_ideas\s*=\s*ktits_edu_[0-5]\s*$", open(h[0], encoding="utf-8", errors="ignore").read()): no_edu.append(tag)
 check(not no_edu, "education: every country has an education level spirit", f"education: no level for {no_edu}")
+bad_kytai_edu = []
+for tag in KID.KYT:
+    files = glob.glob(str(M / 'history/countries' / f'{tag} - *.txt'))
+    content = Path(files[0]).read_text(encoding='utf-8-sig') if len(files) == 1 else ''
+    levels = re.findall(r'(?m)^\s*add_ideas\s*=\s*ktits_edu_([0-5])\s*$', content)
+    if levels != ['1']:
+        bad_kytai_edu.append((tag, levels))
+check(not bad_kytai_edu, 'Kytai: all ten countries start with peasant education', f'Kytai: wrong education: {bad_kytai_edu}')
 
 # ---- Casuality mechanic (make_casuality.py) ----
 cas_files = [f for pat in ("common/scripted_effects/ktits_casuality*.txt", "common/scripted_triggers/ktits_casuality*.txt", "common/ideas/ktits_casuality*.txt",
@@ -219,7 +289,10 @@ defined = set(re.findall(r"(?m)^(\w+)\s*=\s*\{", vgt)) | {"ktits_global_casualit
 check(bool(vgt) and not re.search(r"(?mi)^\w+_(?:ai_behavior|fragmentation_status)\s*=", vgt) and vgt.count("{") == vgt.count("}") and "allow_wargoals" in defined,
       f"game rules: vanilla file overridden, {len(defined) - 1} generic rules, no country-specific ones", "game rules: 00_game_rules.txt missing or still has country-specific rules")
 # rules of the mod itself (common/game_rules/ktits_*_rules.txt): Kazualia and the Soviet Union paths are read by their decisions too
-own_rules = {m_ for f_ in (M / "common/game_rules").glob("ktits_*_rules.txt") for m_ in re.findall(r"(?m)^(ktits_mak_paths)\s*=\s*\{", f_.read_text(encoding="utf-8"))}
+own_rules = {
+    rule for path in (M / "common/game_rules").glob("ktits_*.txt")
+    for rule in re.findall(r"(?m)^(ktits_\w+)\s*=\s*\{", path.read_text(encoding="utf-8-sig"))
+}
 refs = collections.defaultdict(set)
 for f in M.rglob("*.txt"):
     if "game_rules" in f.parts: continue
@@ -273,7 +346,11 @@ all_foc = re.findall(r"(?m)^\tfocus = \{\r?\n\t\tid = (\w+)", gen)
 check(all_foc and all(i.startswith("ktits_") for i in all_foc) and "id = generic_focus" in gen and "initial_show_position" in gen,
       f"generic tree: {len(all_foc)} focuses, all ours (vanilla generic focuses removed), header generic_focus kept", f"generic tree: foreign focuses {[i for i in all_foc if not i.startswith('ktits_')][:5]}")
 gx = [int(x) for x in re.findall(r"(?m)^\t\tx = (-?\d+)\r?$", gen)]
-check(gx and min(gx) == 0 and max(gx) <= 100, f"generic tree: x range {min(gx) if gx else '?'}..{max(gx) if gx else '?'} (starts at 0, branches shifted left)", "generic tree: x range wrong (must start at 0)")
+check(gx and min(gx) == 0 and max(gx) <= 130, f"generic tree: x range {min(gx) if gx else '?'}..{max(gx) if gx else '?'} (starts at 0, branches shifted left)", "generic tree: x range wrong (must start at 0 and end by 130)")
+defence_ids = [f"ktits_kytai_defence_{name}" for name in ("intrusion", "council", "supply", "volunteers", "plan", "liberate")]
+check(all(all_foc.count(fid) == 1 for fid in defence_ids), "Kytai defence: six focuses appear once", "Kytai defence: missing or duplicate focuses")
+economy_ids = [f"ktits_kytai_economy_{name}" for name in ("survey", "roads", "supply", "factories", "civilian", "districts", "military", "expansion")]
+check(all(all_foc.count(fid) == 1 for fid in economy_ids), "Kytai economy: eight focuses appear once", "Kytai economy: missing or duplicate focuses")
 miss_fl = [k for f in FOC_IDS for k in (f, f + "_desc") if not fl_ru.get(k, "").strip() or not fl_en.get(k, "").strip()]
 check(not miss_fl, "focuses: every focus has ru/en name and description", f"focuses: loc missing for {miss_fl[:6]}")
 blk_f = {m.group(1): m.group(0) for m in re.finditer(r"\tfocus = \{\r?\n\t\tid = (ktits_cas_\w+)[\s\S]*?\r?\n\t\}", gen)}
@@ -1083,13 +1160,16 @@ check(_fl and all((M / "gfx/flags" / f.relative_to(REPO_FLAGS)).exists() and (M 
 # ---- advisors with a hostile ideology drift (make_advisor_rules.py) ----
 _adv_n = sum(f.read_text(encoding="utf-8-sig", errors="ignore").count("ktits advisor rule") for f in (M / "common/characters").glob("*.txt"))
 check(_adv_n > 100, f"advisors: {_adv_n} political advisors with a fascism/communism drift cannot serve under the hostile ruling ideology", "advisors: the hostile-ideology condition is missing (run tools/make_advisor_rules.py)")
+_bad_adv_comments = [f.name for f in (M / 'common/characters').glob('*.txt') if re.search(r'# ktits advisor rule[ \t]*\}', f.read_text(encoding='utf-8-sig', errors='ignore'))]
+check(not _bad_adv_comments, 'advisors: no closing braces hidden in generated comments', f'advisors: closing braces hidden by comments in {_bad_adv_comments[:8]}')
 _ca = (M / "common/characters/SCU.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _cl = (M / "localisation/russian/ktits_casual_advisors_l_russian.yml").exists() and (M / "common/country_leader/ktits_casuality_traits.txt").exists()
 check(_ca.count("casual_") >= 3 and "SCU_Adv_Dremin" in _ca and _cl, "Kazualia: 3 casuality advisors (trait with casuality_drift) and ruler descriptions", "Kazualia: casuality advisors / traits / localisation missing (run tools/make_casual_advisors.py)")
 _sf = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _sx = [int(x) for x in re.findall(r"(?m)^		x = (\d+)$", _sf)]
 _sids = re.findall(r"(?m)^		id = (ktits_sov_\w+)$", _sf)
-check(len(_sids) == 115 and len(set(_sids)) == 115 and all(f"focus = {i_}" in _sf or True for i_ in _sids[:1]) and "ktits_soviet.1" in (M / "events/ktits_soviet_events.txt").read_text(encoding="utf-8-sig") and "ktits_mak_paths" in (M / "common/game_rules/ktits_mak_paths_rules.txt").read_text(encoding="utf-8-sig"), f"soviet: {len(_sids)} focuses, start event, game rule ktits_mak_paths", f"soviet: expected 115 unique focuses, got {len(_sids)}")
+_sev = (M / "events/ktits_soviet_events.txt").read_text(encoding="utf-8-sig")
+check(len(_sids) == 116 and len(set(_sids)) == 116 and all(f"focus = {i_}" in _sf or True for i_ in _sids[:1]) and all(f"ktits_soviet.{i_}" in _sev for i_ in (1, 60, 61, 62)) and "transfer_state = 315" in _sev and "transfer_state = 407" in _sev and "ktits_mak_paths" in (M / "common/game_rules/ktits_mak_paths_rules.txt").read_text(encoding="utf-8-sig"), f"soviet: {len(_sids)} focuses, Magnolia/Khangar ultimatums, game rule ktits_mak_paths", f"soviet: expected 116 unique focuses or the Magnolia/Khangar ultimatum chain is missing")
 _gz = (M / "common/national_focus/generic.txt").read_text(encoding="utf-8-sig", errors="ignore")
 check("KTITS_ZONE_BRANCH_BEGIN" in _gz and "id = ktits_zone_stay" in _gz and "econ_bloc" in _gz and not (M / "common/national_focus/ktits_soviet_zone.txt").exists() and "GetKtitsZoneDesc" in (M / "common/scripted_localisation/ktits_soviet_loc.txt").read_text(encoding="utf-8"), "soviet: the zone branch is in the standard tree (republics keep standard focuses), staying needs a puppet or the Economic Bloc", "soviet: zone branch missing in generic.txt")
 _gs = (M / "common/characters/SCU.txt").read_text(encoding="utf-8-sig", errors="ignore") + (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore")
@@ -1103,12 +1183,58 @@ check(len(re.findall(r"(?m)^ ktits_guide_[gk]_\d+:0 ", _gl)) == 27 and "parent_w
 _sp = (M / "interface/ktits_soviet_pictures.gfx").read_text(encoding="utf-8") if (M / "interface/ktits_soviet_pictures.gfx").exists() else ""
 _sfoc = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _stex = re.findall(r'texturefile = "([^"]+)"', _sp)
-check(len(_stex) == 56 and all((M / t_).exists() for t_ in _stex) and "GFX_goal_generic_political_pressure" not in _sfoc and _sfoc.count("GFX_goal_ktits_sov_") == 115 and "portrait_mak_kormchiy" in (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore"), "soviet pictures: 56 sprites exist, 115 focuses with pictures, spirits, categories and 5 ruler portraits", "soviet pictures: sprites/textures missing or focuses without pictures")
+check(len(_stex) == 56 and all((M / t_).exists() for t_ in _stex) and "GFX_goal_generic_political_pressure" not in _sfoc and _sfoc.count("GFX_goal_ktits_sov_") == 116 and "portrait_mak_kormchiy" in (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore"), "soviet pictures: 56 sprites exist, 116 focuses with pictures, spirits, categories and 5 ruler portraits", "soviet pictures: sprites/textures missing or focuses without pictures")
 _bp = (M / "common/bop/ktits_sov.txt").read_text(encoding="utf-8") if (M / "common/bop/ktits_sov.txt").exists() else ""
 check("ktits_sov_power_balance = {" in _bp and _bp.count("range = {") == 7 and "left_side = ktits_sov_party_side" in _bp and "set_power_balance" in (M / "common/scripted_effects/ktits_soviet_effects.txt").read_text(encoding="utf-8"), "soviet: balance Pimenov - Party is the vanilla Balance of Power (7 ranges, sides, start value set)", "soviet: the Balance of Power file is missing or incomplete")
 _sm = (M / "common/scripted_effects/ktits_soviet_mech_effects.txt").read_text(encoding="utf-8")
 _smd = sorted((M / "common/decisions").glob("ktits_soviet_*_decisions.txt"))
 check("ktits_sov_collapse = {" in _sm and all(f"ktits_sov_release_{t_} = {{" in _sm for t_ in ("K01", "K02", "K03", "K04", "K05", "K06", "K42")) and len(_smd) == 6 and "ktits_sint_ui" in (M / "common/scripted_guis/ktits_soviet.txt").read_text(encoding="utf-8") and (M / "common/countries/cosmetic.txt").exists() and "ktits_idel_two_rivers" in (M / "common/ideas/ktits_soviet_mech_ideas.txt").read_text(encoding="utf-8"), "soviet mech: monthly effect, collapse and 7 releases, decisions in 5 categories, spirit of Idel-Kama", "soviet mech: files or effects missing")
+
+ky_unity_tree = _gz.partition("# KTITS_KYTAI_UNITY_BEGIN")[2].partition("# KTITS_KYTAI_UNITY_END")[0]
+ky_unity_ids = re.findall(r"\bid\s*=\s*(ktits_kytai_\w+)", ky_unity_tree)
+check(len(ky_unity_ids) == len(set(ky_unity_ids)) == 42
+      and all(f"id = ktits_kytai.{i}" in unity_events for i in range(1, 6)),
+      "Kytai: 42 unity focuses in the standard tree and five events",
+      "Kytai: missing or repeated unity focuses or events")
+ky_rules_path = M / "common/game_rules/ktits_kytai_paths_rules.txt"
+ky_rules = ky_rules_path.read_text(encoding="utf-8-sig") if ky_rules_path.is_file() else ""
+check(all(f"{rule} = {{" in ky_rules and f"rule = {rule}" in ky_unity_tree
+          for rule in ("ktits_afr_paths", "ktits_x06_paths"))
+      and "ktits_kytai_initialized" in unity_actions,
+      "Kytai: both AI path rules referenced and startup guarded",
+      "Kytai: missing AI path rule or startup guard")
+
+black_tree, black_decisions, black_events = [
+    _kz(rel) if (M / rel).is_file() else "" for rel in (
+        "common/national_focus/ktits_black.txt", "common/decisions/ktits_black.txt", "events/ktits_black.txt")
+]
+black_ids = re.findall(r"\bfocus\s*=\s*\{\s*id\s*=\s*(ktits_black_\w+)", black_tree)
+black_tag = next((tag for tag, lore in tag2lore.items() if lore == "BLK"), "")
+black_history = list((M / "history/countries").glob(f"{black_tag} - *.txt"))
+check(len(black_history) == 1
+      and black_history[0].read_text(encoding="utf-8-sig").count("# KTITS_BLACK_BEGIN") == 1
+      and len(black_ids) == len(set(black_ids)) == 51,
+      "Black Republic: country history and 51 unique focuses",
+      "Black Republic: missing country history or missing or duplicate focuses")
+check(all(name in black_decisions for name in (
+    "ktits_black_british_musi", "ktits_black_british_irrakia",
+    "ktits_black_british_irakikkistan", "ktits_black_soy_musi",
+)) and "ktits_black.1" in black_events and "ktits_black.2" in black_events,
+      "Black Republic: start and coup events, Brittan and Soy countermeasures",
+      "Black Republic: missing events or countermeasures")
+for language in ("russian", "english"):
+    black_loc = load_loc(M / f"localisation/{language}/ktits_black_l_{language}.yml")
+    check(bool(black_ids) and all(black_loc.get(f) and black_loc.get(f + "_desc") for f in black_ids),
+          f"Black Republic: all focus names and descriptions in {language}",
+          f"Black Republic: missing focus localisation in {language}")
+black_rule = f"ktits_{black_tag.lower()}_paths"
+black_rules_path = M / f"common/game_rules/{black_rule}_rules.txt"
+black_rule_text = black_rules_path.read_text(encoding="utf-8-sig") if black_rules_path.is_file() else ""
+check(f"rule = {black_rule}" in black_tree
+      and set(re.findall(r"\bname\s*=\s*([A-Z]+)\b", black_rule_text))
+      == {"DEFAULT", "THEOLOGY", "FASCISM", "DEMOCRACY", "COMMUNISM"},
+      "Black Republic: AI path rule has all four political courses",
+      "Black Republic: AI path rule missing or incomplete")
 
 for lvl, msg in res:
     w[lvl] += 1

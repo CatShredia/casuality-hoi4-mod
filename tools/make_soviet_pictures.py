@@ -1,13 +1,14 @@
 """Pictures of the Soviet Union (MAK) from the image generator (ComfyUI output D:\\ComfyUI_windows_portable\\ComfyUI\\output\\ktits, workflows/gen_soviet.py and
 gen_portraits_mak*.py of D:\\directory-git\\image_generator): spirit icons 65x67, focus-path icons (cut from the big 1024 pictures to 94x76), category headers 504x120 and the
 portraits of the rulers 156x210. `--pull` copies the chosen variants into gfx_src/soviet/ (the repository keeps the sources); the build step (without --pull) copies them
-into the mod, writes interface/ktits_soviet_pictures.gfx and sets the pictures: `picture = ktits_...` of the spirits, `icon = GFX_goal_ktits_sov_...` of the focuses
+into the mod, writes interface/ktits_soviet_{pictures,shine}.gfx and sets the pictures: `picture = ktits_...` of the spirits, `icon = GFX_goal_ktits_sov_...` of the focuses
 (common/national_focus/ktits_soviet.txt and the zone branch of generic.txt), `picture = GFX_decision_cat_picture_ktits_sov_...` of the decision categories, `portraits` of
 the characters. The variant (1 or 2 of every generated pair) is chosen by VAR below by eye from the contact sheets (author: Claude, may be changed). Idempotent.
 Run AFTER make_soviet.py, make_soviet_mech.py and make_guides.py (before make_icons.py). Usage: python tools/make_soviet_pictures.py [--mod PATH] [--pull] [--comfy DIR]"""
 import argparse, re, shutil
 from pathlib import Path
 import lore_data as L
+from focus_graphics import shine
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -74,14 +75,21 @@ from PIL import Image
 GI = M / "gfx/interface/soviet"; GI.mkdir(parents=True, exist_ok=True)
 (M / "gfx/leaders/ktits").mkdir(parents=True, exist_ok=True)
 sprites = []
+shines = []
 def sprite(name, tex): sprites.append(f'\tspriteType = {{\n\t\tname = "{name}"\n\t\ttexturefile = "{tex}"\n\t}}\n')
 for n in SPIRITS:
     shutil.copyfile(SRC / "spirits" / f"{n}.png", GI / f"idea_{n}.png"); sprite(f"GFX_idea_ktits_sov_{n}", f"gfx/interface/soviet/idea_{n}.png")
 for n in FOCUS:
-    shutil.copyfile(SRC / "focus" / f"{n}.png", GI / f"goal_{n}.png"); sprite(f"GFX_goal_ktits_sov_{n}", f"gfx/interface/soviet/goal_{n}.png")
+    filename = f"goal_{n}.png"
+    name = f"GFX_goal_ktits_sov_{n}"
+    texture = f"gfx/interface/soviet/{filename}"
+    shutil.copyfile(SRC / "focus" / f"{n}.png", GI / filename)
+    sprite(name, texture)
+    shines.append(shine(name, texture))
 for n in HEADS:
     shutil.copyfile(SRC / "heads" / f"{n}.png", GI / f"cat_{n}.png"); sprite(f"GFX_decision_cat_picture_ktits_sov_{n}", f"gfx/interface/soviet/cat_{n}.png")
 (M / "interface/ktits_soviet_pictures.gfx").write_text("spriteTypes = {\n" + "".join(sprites) + "}\n", encoding="utf-8")
+(M / "interface/ktits_soviet_shine.gfx").write_text("spriteTypes = {\n" + "".join(shines) + "}\n", encoding="utf-8")
 
 def patch(f, fn):
     raw = f.read_bytes(); bom = raw.startswith(b"\xef\xbb\xbf"); t = raw.decode("utf-8-sig"); crlf = "\r\n" in t; t = t.replace("\r\n", "\n")

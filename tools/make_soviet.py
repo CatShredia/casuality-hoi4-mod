@@ -44,8 +44,10 @@ KYT_LANDS = {s for _, _, ids in KID.KYT.values() for s in ids}
 KYT_ST = sorted(sorted(KYT_LANDS, key=lambda s: cen(s)[1])[:6])
 KYT_TARGETS = {tag: [sid for sid in KYT_ST if st[sid]["owner"] == tag] for tag in KID.KYT}
 KYT_TARGETS = {tag: ids for tag, ids in KYT_TARGETS.items() if ids}
-NEW_T = [("fdp", "FDP", "Федерации Депутатов", 5, "f"), ("ara", "Z06", "Арагонии", 5, "g"), ("mgn", "MGN", "Магнолии", 5, "m"), ("clb", "CLB", "Челябе", 4, "h"), ("srk", "SRK", "Сарайкумскому Ханству", 5, "s")]   # (key, lore tag, dative, states, focus letter)
+NEW_T = [("fdp", "FDP", "Федерации Депутатов", 5, "f"), ("ara", "Z06", "Арагонии", 5, "g"), ("clb", "CLB", "Челябе", 4, "h"), ("srk", "SRK", "Сарайкумскому Ханству", 5, "s")]   # (key, lore tag, dative, states, focus letter)
 NT = {k: (lore2tag[lt], nearest(lore2tag[lt], SOV, n), dat, ch) for k, lt, dat, n, ch in NEW_T}
+MAGNOLIA, KHANGAR, KHANGAR_NORTH = "TIW", "X10", (315, 407)
+KHANGAR_NEW_CAPITAL = 317
 _hc = next((M / "history/countries").glob(f"{CSK} - *.txt"))
 _capst = int(re.search(r"capital\s*=\s*(\d+)", _hc.read_text(encoding="utf-8", errors="ignore")).group(1))
 _vp = re.findall(r"victory_points\s*=\s*\{\s*(\d+)\s+(\d+)", (M / "history/states" / f"{_capst}.txt").read_text(encoding="utf-8", errors="ignore"))
@@ -130,6 +132,13 @@ def needs(ideo, pct, key):
     ttl(key, f"Популярность идеологии не ниже §Y{pct} %§!")
     return f"custom_trigger_tooltip = {{\n    tooltip = {key}\n    {ideo} > {pct / 100 - 0.001:.3f}\n}}"
 def exists(tag): return f"country_exists = {tag}"
+def ultimatum_target(tag):
+    return (f"{exists(tag)}\n{tag} = {{ is_subject = no has_capitulated = no "
+            f"NOT = {{ is_in_faction_with = {SOV} }} NOT = {{ has_war_with = {SOV} }} }}")
+
+def magnolia_ultimatum(tag, eid, key, description):
+    return (f"if = {{ limit = {{ {ultimatum_target(tag)} }}\n"
+            + OP(tag, -30) + ev(tag, eid, key, description) + "}\n")
 def infra(n):
     k = f"{P}tt_infra{n}"; ttl(k, f"Инфраструктура: §G+{n}§! в каждом штате")
     return f"custom_effect_tooltip = {k}\nhidden_effect = {{ every_owned_state = {{ add_building_construction = {{ type = infrastructure level = {n} instant_build = yes }} }} }}\n"
@@ -238,6 +247,8 @@ fc("rk1", "Карантин на юге", "rub_k", RX, [], CASUAL, CAS(-1) + tip
 fc("rk2", "Конец Ставки", "rub_k", [["rk1"]], [], exists(KAZ), annex_wg(KAZ, P + "tt_kaz_wg", "Цель войны (аннексия) против Казуалии"), ai=30)
 fc("ry1", "Претензии на север Кытая", "rub_y", RX, [], "OR = { " + " ".join(exists(t) for t in KYT_TARGETS) + " }", claims(KYT_ST, P + "tt_kyt_claims", "Претензии на 6 самых северных штатов Кытая; открывает решение-ультиматум", ("kyt",)) + "".join(expansion(t, ids, P + "tt_kyt_wg_" + t, "Север Кытая") + f"if = {{ limit = {{ country_exists = {t} }}\n" + OP(t, -30) + "}\n" for t, ids in KYT_TARGETS.items()), ai=30)
 fc("ry2", "Северные провинции", "rub_y", [["ry1"]], [], None, flag(P + "kyt_expansion"), ai=30)
+fc("rm1", "Ультиматум Магнолии", "rub_m", RX, [], ultimatum_target(MAGNOLIA), magnolia_ultimatum(MAGNOLIA, 60, P + "tt_mgn_ult", "Магнолия выбирает между подчинением и угрозой войны"), ai=30)
+fc("rm2", "Ультиматум Хангарскому улусу", "rub_m", RX, [], ultimatum_target(KHANGAR), magnolia_ultimatum(KHANGAR, 61, P + "tt_x10_ult", "Хангарский улус выбирает между подчинением и угрозой войны; после согласия Союз решает судьбу штатов 315 и 407"), ai=30)
 for _k, (_tg, _ids, _dat, _ch) in NT.items():
     fc("r" + _ch + "1", "Претензии к " + _dat, "rub_" + _ch, RX, [], exists(_tg), claims(_ids, P + f"tt_{_k}_claims", f"Претензии на {len(_ids)} ближайших штатов; открывает решение-ультиматум", (_k,)) + expansion(_tg, _ids, P + f"tt_{_k}_wg", _dat) + OP(_tg, -20), ai=30)
 fc("ry3", "Северные заставы", "rub_y", [["ry2"]], [], None, spirit("north_posts", "Северные заставы", "Новые границы, новые заставы. Заставы пока пустые, но флаг уже есть.", {"supply_consumption_factor": -0.1}), ai=30)
@@ -431,20 +442,57 @@ w("common/on_actions/ktits_soviet_on_actions.txt",
 ENV = {1: ("Десять лет после победы", "Гражданская война закончилась десять лет назад: царисты сдались не врагам, а усталости, и Ваньград давно перестал украшать площади флагами победы. Но Генсек Ваня Пименов так и не поверил в мир. Он до сих пор видит врагов и соперников в каждом коридоре, проверяет подписи под указами и не спит по ночам: за дверью шепчутся, а в протоколах всё сходится слишком гладко. Республики говорят на своих языках, Партия считает потери, а Казуалия на юге зевает так, что слышно на границе. Пока Генсек не успокоится, ни один курс выбрать невозможно.", "Созвать съезд"),
        10: ("Ультиматум из Ваньграда", "Атаману принесли бумагу из Ваньграда. Там вежливо сказано: либо Казачья Земля становится частью Союза, либо остаётся сама по себе, но уже без Союза рядом.", "Принять"),
        20: ("Договор с Ваньградом", "Ваньград предлагает обмен: технологии за сырьё и раздел общей границы. Рейх долго считает, кто выигрывает больше, и выходит, что оба.", "Подписать"),
-       21: ("Временный союз", "Ваньград предлагает союз на два года. В рейхе говорят: два года — это немного. В Ваньграде кивают и пишут «до особого распоряжения».", "Согласиться")}
+       21: ("Временный союз", "Ваньград предлагает союз на два года. В рейхе говорят: два года — это немного. В Ваньграде кивают и пишут «до особого распоряжения».", "Согласиться"),
+       60: ("Ультиматум из Ваньграда", "Из Ваньграда пришло требование признать руководство Союза. Магнолии обещают оставить внутренние дела, если она передаст внешнюю политику и армию Союзу.", "Принять покровительство"),
+       61: ("Требование к улусу", "Посланник Союза требует признать верховенство Ваньграда. Нойону обещают сохранить улус и совет, но дальнейшие условия будут решаться уже в Союзе.", "Принять покровительство"),
+       62: ("Судьба северных провинций", "Хангарский улус признал руководство Союза. Теперь в Ваньграде спорят: забрать пограничные штаты 315 и 407 или оставить улусу все земли, ограничившись вассальной клятвой.", "Потребовать северные провинции")}
+ultimatum_guards = {
+    eid: f"{exists(SOV)} original_tag = {tag}\n{ultimatum_target(tag)}"
+    for eid, tag in ((60, MAGNOLIA), (61, KHANGAR))
+}
+khangar_subject = (f"original_tag = {SOV} {exists(KHANGAR)}\n"
+                   f"{KHANGAR} = {{ is_subject_of = ROOT }}")
+transfer_guard = khangar_subject + "".join(
+    f"\n{sid} = {{ is_owned_by = {KHANGAR} is_controlled_by = {KHANGAR} }}"
+    for sid in (*KHANGAR_NORTH, KHANGAR_NEW_CAPITAL)
+)
+move_capital = ("if = {\n    limit = { OR = { "
+                + " ".join(f"{sid} = {{ is_capital = yes }}" for sid in KHANGAR_NORTH)
+                + f" }} }}\n    {KHANGAR} = {{ set_capital = {{ state = {KHANGAR_NEW_CAPITAL} }} }}\n}}\n")
 ACC = {1: "add_political_power = 20\n",
        10: f"{SOV} = {{ puppet = {{ target = ROOT end_wars = no }} }}\n",
        20: f"{SOV} = {{ add_political_power = 50 }}\nadd_opinion_modifier = {{ target = {SOV} modifier = {P}op_p25 }}\n",
-       21: f"add_opinion_modifier = {{ target = {SOV} modifier = {P}op_p50 }}\ngive_guarantee = {SOV}\n{SOV} = {{ give_guarantee = ROOT }}\n"}
-REJ = {10: f"{SOV} = {{ create_wargoal = {{ type = annex_everything target = ROOT }} }}\n", 20: "add_stability = 0.01\n", 21: "add_stability = 0.01\n"}
+       21: f"add_opinion_modifier = {{ target = {SOV} modifier = {P}op_p50 }}\ngive_guarantee = {SOV}\n{SOV} = {{ give_guarantee = ROOT }}\n",
+       60: f"{SOV} = {{ puppet = {{ target = ROOT end_wars = no }} }}\n",
+       61: f"{SOV} = {{ puppet = {{ target = ROOT end_wars = no }} country_event = {{ id = ktits_soviet.62 }} }}\n",
+       62: move_capital + "".join(f"transfer_state = {sid}\n" for sid in KHANGAR_NORTH)}
+REJ = {10: f"{SOV} = {{ create_wargoal = {{ type = annex_everything target = ROOT }} }}\n", 20: "add_stability = 0.01\n", 21: "add_stability = 0.01\n", 60: f"{SOV} = {{ create_wargoal = {{ type = annex_everything target = ROOT }} }}\n", 61: f"{SOV} = {{ create_wargoal = {{ type = annex_everything target = ROOT }} }}\n", 62: "add_political_power = 25\n"}
+
+def event_option(eid, suffix, weight, effect, guard=None, visible_when=None):
+    s = f"    option = {{\n        name = ktits_soviet.{eid}.{suffix}\n"
+    if visible_when:
+        s += "        trigger = {\n" + "".join(f"            {line}\n" for line in visible_when.splitlines()) + "        }\n"
+    s += f"        ai_chance = {{ factor = {weight} }}\n"
+    if guard:
+        effect = ("if = {\n    limit = {\n"
+                  + "".join(f"        {line}\n" for line in guard.splitlines())
+                  + "    }\n" + "".join(f"    {line}\n" for line in effect.splitlines()) + "}\n")
+    return s + "".join(f"        {line}\n" for line in effect.splitlines()) + "    }\n"
+
 evt = ""
 for eid, (t_, d_, a_) in ENV.items():
     add(f"ktits_soviet.{eid}.t", t_); add(f"ktits_soviet.{eid}.d", d_); add(f"ktits_soviet.{eid}.a", a_)
     evt += f"country_event = {{\n    id = ktits_soviet.{eid}\n    title = ktits_soviet.{eid}.t\n    desc = ktits_soviet.{eid}.d\n    picture = GFX_report_event_generic_factory\n    is_triggered_only = yes\n    fire_only_once = {'yes' if eid == 1 else 'no'}\n"
-    evt += f"    option = {{\n        name = ktits_soviet.{eid}.a\n        ai_chance = {{ factor = {30 if eid == 10 else 50} }}\n" + "".join("        " + l + "\n" for l in ACC[eid].rstrip("\n").split("\n")) + "    }\n"
+    concern = khangar_subject if eid == 62 else ultimatum_guards.get(eid)
+    if concern:
+        evt += "    trigger = {\n" + "".join(f"        {line}\n" for line in concern.splitlines()) + "    }\n"
+    weight = 30 if eid == 10 or eid in ultimatum_guards else 50
+    evt += event_option(eid, "a", weight, ACC[eid], guard=transfer_guard if eid == 62 else concern,
+                        visible_when=transfer_guard if eid == 62 else None)
     if eid != 1:
-        add(f"ktits_soviet.{eid}.b", "Отказаться")
-        evt += f"    option = {{\n        name = ktits_soviet.{eid}.b\n        ai_chance = {{ factor = {70 if eid == 10 else 50} }}\n" + "".join("        " + l + "\n" for l in REJ[eid].rstrip("\n").split("\n")) + "    }\n"
+        reject = "Оставить улус марионеткой" if eid == 62 else "Отказаться"
+        add(f"ktits_soviet.{eid}.b", reject)
+        evt += event_option(eid, "b", 100 - weight, REJ[eid], guard=concern)
     evt += "}\n\n"
 w("events/ktits_soviet_events.txt", "add_namespace = ktits_soviet\n\n" + evt)
 
