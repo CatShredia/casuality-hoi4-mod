@@ -1179,7 +1179,17 @@ check(len(re.findall(r"(?m)^	(?:SCU|MAK)_gen_\d\d = \{", _gs)) == 40 and _gs.cou
 check("basic_train" not in _scut.split("set_technology")[1].split("}")[0] and "infantry_weapons = 1" in _scut and "KTITS_TECH_BEGIN" in (list((M / "history/countries").glob("MAK - *.txt"))[0]).read_text(encoding="utf-8-sig", errors="ignore"), "technologies: Kazualia has the minimum (infantry weapons only), the Soviet Union has the vanilla set", "technologies: Kazualia minimum / Soviet set missing")
 _gl = (M / "localisation/russian/ktits_guide_l_russian.yml").read_text(encoding="utf-8-sig")
 _gg = (M / "common/scripted_guis/ktits_guide.txt").read_text(encoding="utf-8")
-check(len(re.findall(r"(?m)^ ktits_guide_[gk]_\d+:0 ", _gl)) == 27 and "parent_window_token = politics_tab" in _gg and "ktits_guide_pg_k18_window" in (M / "interface/ktits_guide.gui").read_text(encoding="utf-8") and _gg.count("_ui = {") == 28, "guides: button in the politics tab, 27 pages (9 general + 18 Kazualia), one scripted gui and window per page", "guides: files or pages missing")
+guide_windows = (M / "interface/ktits_guide.gui").read_text(encoding="utf-8")
+guide_pages = {(section, int(page)) for section, page in re.findall(r"(?m)^ ktits_guide_([gkma])_(\d+):0 ", _gl)}
+expected_guides = {(section, page) for section, count in (("g", 9), ("k", 18), ("m", 5), ("a", 5))
+                   for page in range(1, count + 1)}
+check(guide_pages == expected_guides and "parent_window_token = politics_tab" in _gg
+      and _gg.count("_ui = {") == len(guide_pages) + 1
+      and all(f"ktits_guide_pg_{section}{page}_window" in guide_windows for section, page in guide_pages)
+      and "_secm_visible = { original_tag = MLN }" in _gg
+      and "_seca_visible = { original_tag = AME }" in _gg,
+      "guides: 37 pages and country tabs for Kazualia, Irrakia and Irakikkistan",
+      "guides: files, pages or country tab conditions missing")
 _sp = (M / "interface/ktits_soviet_pictures.gfx").read_text(encoding="utf-8") if (M / "interface/ktits_soviet_pictures.gfx").exists() else ""
 _sfoc = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _stex = re.findall(r'texturefile = "([^"]+)"', _sp)
@@ -1222,6 +1232,14 @@ check(all(name in black_decisions for name in (
 )) and "ktits_black.1" in black_events and "ktits_black.2" in black_events,
       "Black Republic: start and coup events, Brittan and Soy countermeasures",
       "Black Republic: missing events or countermeasures")
+black_march = black_decisions.partition("ktits_black_second_march = {")[2].partition("ktits_black_people_first = {")[0]
+black_consolidation = black_tree.partition("id = ktits_black_f_blackshirts")[2].partition("id = ktits_black_f_sphere")[0]
+check("promote_character = { character = ktits_black_damir ideology = fascism_ideology }" in black_march
+      and "set_politics = { ruling_party = fascism elections_allowed = no }" in black_march
+      and "has_government = fascism" in black_consolidation
+      and "country_event = { id = ktits_black.3 }" in black_consolidation,
+      "Black Republic: second march puts Damir in power immediately and retains consolidation",
+      "Black Republic: the second march or follow-up focus does not change power as intended")
 for language in ("russian", "english"):
     black_loc = load_loc(M / f"localisation/{language}/ktits_black_l_{language}.yml")
     check(bool(black_ids) and all(black_loc.get(f) and black_loc.get(f + "_desc") for f in black_ids),
@@ -1235,6 +1253,60 @@ check(f"rule = {black_rule}" in black_tree
       == {"DEFAULT", "THEOLOGY", "FASCISM", "DEMOCRACY", "COMMUNISM"},
       "Black Republic: AI path rule has all four political courses",
       "Black Republic: AI path rule missing or incomplete")
+
+irakut_paths = _gz.partition("# BEGIN KTITS IRAKUT PATHS")[2].partition("# END KTITS IRAKUT PATHS")[0]
+irakut_diplomacy = _gz.partition("# KTITS IRAKUT DIPLOMACY BEGIN")[2].partition("# KTITS IRAKUT DIPLOMACY END")[0]
+irakut_focus_ids = re.findall(r"(?m)^\s*id\s*=\s*(\w+)", irakut_paths + irakut_diplomacy)
+check(len(irakut_focus_ids) == len(set(irakut_focus_ids)) and all(
+    f"ktits_{tag}_{focus}" in irakut_focus_ids
+    for tag in ("ame", "mln") for focus in ("status", "cooperate", "self_government", "underground", "uprising")
+) and all(focus in irakut_focus_ids for focus in (
+    "ktits_powder_stop_offense", "ktits_powder_non_aggression", "ktits_irakut_declare_unification",
+    "ktits_irakut_cooperation", "ktits_irakut_ask_alliance",
+)), "Irakut: both political trees and all five regional focuses",
+    "Irakut: local or regional focuses missing or duplicated")
+for language in ("russian", "english"):
+    irakut_loc = {}
+    for path in (M / f"localisation/{language}").glob("ktits_irakut*_l_*.yml"):
+        irakut_loc.update(load_loc(path))
+    check(bool(irakut_focus_ids) and all(irakut_loc.get(f) and irakut_loc.get(f + "_desc") for f in irakut_focus_ids),
+          f"Irakut: local and regional focus localisation in {language}",
+          f"Irakut: missing focus localisation in {language}")
+irakut_rule_path = "common/game_rules/ktits_irakut_paths.txt"
+irakut_rules = _kz(irakut_rule_path) if (M / irakut_rule_path).is_file() else ""
+check(all(f"{rule} = {{" in irakut_rules and f"rule = {rule}" in irakut_paths
+          for rule in ("ktits_ame_paths", "ktits_mln_paths"))
+      and all(irakut_rules.count(f"name = {option}") == 2
+              for option in ("DEFAULT", "COOPERATION", "SELF_GOVERNMENT", "REVOLUTION_SOVIET", "REVOLUTION_TYAMOV")),
+      "Irakut: both AI rules include each revolutionary patron",
+      "Irakut: AI rules or patron options missing")
+irakut_hooks_path = "common/on_actions/ktits_irakut_paths.txt"
+irakut_hooks = _kz(irakut_hooks_path) if (M / irakut_hooks_path).is_file() else ""
+irakut_events_path = "events/ktits_irakut_paths.txt"
+irakut_events = _kz(irakut_events_path) if (M / irakut_events_path).is_file() else ""
+check(all(f"id = ktits_irakut_paths.{i}" in irakut_events for i in (10, 11, 12, 13, 30, 31, 32, 33))
+      and all(f"id = ktits_irakut_paths.{i}" in irakut_hooks for i in (10, 30)),
+      "Irakut: both starting events and both uprising outcomes",
+      "Irakut: missing startup wiring or revolutionary outcomes")
+powder_scripts = {}
+for section in ("scripted_triggers", "scripted_effects", "on_actions", "decisions", "wargoals"):
+    path = M / f"common/{section}/ktits_powder.txt"
+    powder_scripts[section] = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+check(all(f"ktits_powder_{region}_majority = {{" in powder_scripts["scripted_triggers"]
+          and f"set_global_flag = ktits_powder_{region}_closed" in powder_scripts["on_actions"]
+          for region in ("baku", "irakut"))
+      and all(f"ktits_powder_{effect} = {{" in powder_scripts["scripted_effects"]
+              for effect in ("leave", "clear", "cancel_offense", "irakut_revolution_won"))
+      and (M / "common/scripted_effects/ktits_irakut_paths.txt").is_file()
+      and "ktits_powder_irakut_revolution_won = yes" in _kz("common/scripted_effects/ktits_irakut_paths.txt")
+      and "ktits_powder_leave = yes" in irakut_diplomacy,
+      "Powder Keg: separate regional shutdowns, revolt and voluntary exit hooks",
+      "Powder Keg: missing majority, cleanup or cross-script hooks")
+check(all(f"days_remove = {days}" in powder_scripts["decisions"] for days in (45, 60))
+      and "days_mission_timeout = 90" in powder_scripts["decisions"]
+      and "ktits_powder_regional_goal = {" in powder_scripts["wargoals"],
+      "Powder Keg: offense and defense preparations with limited regional justification",
+      "Powder Keg: missing preparations or regional war goal")
 
 for lvl, msg in res:
     w[lvl] += 1

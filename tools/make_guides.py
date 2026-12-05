@@ -1,6 +1,6 @@
 """In-game guides (docs/guides/Ingame-Guides.md, variant D): a button «Руководство» in the politics tab of the country (scripted gui, context player_context, parent_window_token =
-politics_tab) opens a window with the pages of the guide: section «Общее» (all countries, docs/guides/Guide-Global.md, 10 pages) and section «Казуалия» (only for Kazualia,
-docs/guides/Guide-Kazualia.md, 14 pages). The Soviet Union has no guide yet. Texts are INVENTED (docs/lore/Invented-Lore.md).
+politics_tab) opens a common guide and sections for Kazualia, Irrakia and Irakikkistan, sourced from docs/guides/.
+Texts are INVENTED (docs/lore/Invented-Lore.md).
 Every page is its own scripted gui with its own window (text, buttons, page number); only the window of the current page is visible (ui-level `visible` on the variables
 ktits_guide_open, ktits_guide_sec, ktits_guide_page). Reason: with one window and a text box per page the `_visible` triggers of text boxes did not hide the old page in game
 (the texts overlapped), and the scripted localisation text did not follow the page variable.
@@ -33,16 +33,24 @@ def pages(fn):
 DYN = {("g", 2): "Ваша шкала Казуальности сейчас: §Y[?ktits_casuality|0]§!", ("k", 4): "Ваша Внутренняя Казуальность сейчас: §Y[?ktits_kaz_inner|0] %§!",
        ("k", 7): "Ваша Казуальная Вера сейчас: §Y[?ktits_kaz_faith|0]§!"}
 ru, en = [], []
-SEC = {"g": ("Guide-Global.md", 1), "k": ("Guide-Kazualia.md", 2)}
+SEC = {
+    "g": ("Guide-Global.md", 1, "Общее", "always = yes"),
+    "k": ("Guide-Kazualia.md", 2, "Казуалия", "ktits_is_kazualia = yes"),
+    "m": ("Guide-Irrakia.md", 3, "Ирракия", "original_tag = MLN"),
+    "a": ("Guide-Irakikkistan.md", 4, "Иракиккистан", "original_tag = AME"),
+}
 counts = {}
-for s, (fn, num) in SEC.items():
+for s, (fn, num, label, _) in SEC.items():
     pg = pages(fn); counts[s] = len(pg)
+    assert [item[0] for item in pg] == list(range(1, counts[s] + 1)), fn
+    ru.append((f"ktits_guide_sec_{s}_btn", label))
+    en.append((f"ktits_guide_sec_{s}_btn", L.translit(label)))
     for n, title, body in pg:
         assert "[" not in body, (s, n)
         txt = f"§Y{title}§!{NL}{NL}" + body.replace("\n\n", NL + NL).replace("\n", NL)
         if (s, n) in DYN: txt += NL + NL + DYN[(s, n)]
         ru.append((f"ktits_guide_{s}_{n}", txt)); en.append((f"ktits_guide_{s}_{n}", txt))
-for k, r in (("ktits_guide_title", "Руководство"), ("ktits_guide_open_btn", "Руководство"), ("ktits_guide_sec_g_btn", "Общее"), ("ktits_guide_sec_k_btn", "Казуалия"),
+for k, r in (("ktits_guide_title", "Руководство"), ("ktits_guide_open_btn", "Руководство"),
              ("ktits_guide_prev_btn", "« Назад"), ("ktits_guide_next_btn", "Дальше »"), ("ktits_guide_pageno", "Страница [?ktits_guide_page|0]"),
              ("ktits_guide_open_tt", "Открыть руководство по механикам мода.")):
     ru.append((k, r)); en.append((k, L.translit(r) if "[" not in r else "Page [?ktits_guide_page|0]"))
@@ -62,25 +70,33 @@ BTN = lambda name, x, y, text, sprite="GFX_button_123x34": (f"\t\tbuttonType = {
 gui = ("guiTypes = {\n\n"
        "\tcontainerWindowType = {\n\t\tname = \"ktits_guide_btn_window\"\n\t\tposition = { x = 290 y = 2 }\n\t\tsize = { width = 130 height = 36 }\n\t\tclipping = no\n\n"
        + BTN("ktits_guide_open", 0, 0, "ktits_guide_open_btn") + "\t}\n\n")
-for s, (fn, num) in SEC.items():
+for s, (_, num, _, permitted) in SEC.items():
     for n in range(1, counts[s] + 1):
         p = f"ktits_guide_pg_{s}{n}"
         # ui: the page is visible only while the guide is open on this section and page
-        sg += (f"\t{p}_ui = {{\n" + SG + f"\t\twindow_name = \"{p}_window\"\n\t\tvisible = {{\n\t\t\t{cv('ktits_guide_open', 1)}\n\t\t\t{cv('ktits_guide_sec', num)}\n\t\t\t{cv('ktits_guide_page', n)}\n\t\t}}\n\n"
-               f"\t\ttriggers = {{\n\t\t\t{p}_seck_visible = {{ ktits_is_kazualia = yes }}\n\t\t}}\n\n\t\teffects = {{\n"
+        tab_triggers = "".join(
+            f"\t\t\t{p}_sec{tab}_visible = {{ {allowed} }}\n"
+            for tab, (_, _, _, allowed) in SEC.items() if tab != "g"
+        )
+        tab_effects = "".join(
+            f"\t\t\t{p}_sec{tab}_click = {{\n\t\t\t\tset_variable = {{ var = ktits_guide_sec value = {section} }}\n"
+            "\t\t\t\tset_variable = { var = ktits_guide_page value = 1 }\n\t\t\t}\n"
+            for tab, (_, section, _, _) in SEC.items()
+        )
+        sg += (f"\t{p}_ui = {{\n" + SG + f"\t\twindow_name = \"{p}_window\"\n\t\tvisible = {{\n\t\t\t{cv('ktits_guide_open', 1)}\n\t\t\t{cv('ktits_guide_sec', num)}\n\t\t\t{cv('ktits_guide_page', n)}\n\t\t\t{permitted}\n\t\t}}\n\n"
+               f"\t\ttriggers = {{\n{tab_triggers}\t\t}}\n\n\t\teffects = {{\n"
                f"\t\t\t{p}_close_click = {{\n\t\t\t\t{dbg('close')}\n\t\t\t\tset_variable = {{ var = ktits_guide_open value = 0 }}\n\t\t\t}}\n"
                + (f"\t\t\t{p}_prev_click = {{\n\t\t\t\t{dbg('prev')}\n\t\t\t\tset_variable = {{ var = ktits_guide_page value = {n - 1} }}\n\t\t\t}}\n" if n > 1 else "")
                + (f"\t\t\t{p}_next_click = {{\n\t\t\t\t{dbg('next')}\n\t\t\t\tset_variable = {{ var = ktits_guide_page value = {n + 1} }}\n\t\t\t}}\n" if n < counts[s] else "")
-               + f"\t\t\t{p}_secg_click = {{\n\t\t\t\tset_variable = {{ var = ktits_guide_sec value = 1 }}\n\t\t\t\tset_variable = {{ var = ktits_guide_page value = 1 }}\n\t\t\t}}\n"
-               f"\t\t\t{p}_seck_click = {{\n\t\t\t\tset_variable = {{ var = ktits_guide_sec value = 2 }}\n\t\t\t\tset_variable = {{ var = ktits_guide_page value = 1 }}\n\t\t\t}}\n\t\t}}\n\t}}\n\n")
+               + tab_effects + "\t\t}\n\t}\n\n")
         gui += (f"\tcontainerWindowType = {{\n\t\tname = \"{p}_window\"\n\t\tposition = {{ x = 0 y = 36 }}\n\t\tsize = {{ width = 550 height = 500 }}\n\t\tclipping = no\n\n"
                 "\t\tbackground = {\n\t\t\tname = \"Background\"\n\t\t\tspriteType = \"GFX_tiled_window\"\n\t\t}\n\n"
                 "\t\tinstantTextBoxType = {\n\t\t\tname = \"" + p + "_title\"\n\t\t\tposition = { x = 20 y = 14 }\n\t\t\tfont = \"hoi_18mbs\"\n\t\t\ttext = \"ktits_guide_title\"\n\t\t\tformat = left\n\t\t\tmaxWidth = 400\n\t\t\tmaxHeight = 26\n\t\t}\n\n"
                 f"\t\tbuttonType = {{\n\t\t\tname = \"{p}_close\"\n\t\t\tquadTextureSprite = \"GFX_closebutton\"\n\t\t\tposition = {{ x = 512 y = 10 }}\n\t\t}}\n\n"
-                + BTN(p + "_secg", 20, 48, "ktits_guide_sec_g_btn") + BTN(p + "_seck", 150, 48, "ktits_guide_sec_k_btn")
+                + "".join(BTN(p + "_sec" + tab, 20 if tab == "g" else 150, 48, f"ktits_guide_sec_{tab}_btn") for tab in SEC)
                 + f"\t\tinstantTextBoxType = {{\n\t\t\tname = \"{p}_text\"\n\t\t\tposition = {{ x = 22 y = 96 }}\n\t\t\tfont = \"hoi_16mbs\"\n\t\t\ttext = \"ktits_guide_{s}_{n}\"\n\t\t\tformat = left\n\t\t\tmaxWidth = 506\n\t\t\tmaxHeight = 340\n\t\t}}\n\n"
                 + (BTN(p + "_prev", 20, 452, "ktits_guide_prev_btn") if n > 1 else "") + (BTN(p + "_next", 407, 452, "ktits_guide_next_btn") if n < counts[s] else "")
                 + f"\t\tinstantTextBoxType = {{\n\t\t\tname = \"{p}_pageno\"\n\t\t\tposition = {{ x = 230 y = 462 }}\n\t\t\tfont = \"hoi_16mbs\"\n\t\t\ttext = \"ktits_guide_pageno\"\n\t\t\tformat = left\n\t\t\tmaxWidth = 150\n\t\t\tmaxHeight = 20\n\t\t}}\n\t}}\n\n")
 w("common/scripted_guis/ktits_guide.txt", sg + "}\n")
 w("interface/ktits_guide.gui", gui + "}\n")
-print(f"guides: {counts['g']} global pages + {counts['k']} Kazualia pages (one scripted gui and window per page), button in the politics tab")
+print("guides: " + ", ".join(f"{label}: {counts[s]} pages" for s, (_, _, label, _) in SEC.items()))

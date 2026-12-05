@@ -121,7 +121,7 @@ def build(M, lore2tag):
     tr += "# author's rule: a country with the ruling ideology Casuality never joins an alliance whose leader is not Casuality. ROOT = the leader, FROM = the candidate\nktits_ally_kaz_ok = {\n\tOR = {\n\t\thas_government = casuality\n\t\tFROM = { NOT = { has_government = casuality } }\n\t}\n}\n\n"
     tr += "# scope = a member: it rules with Casuality and the leader of its alliance does not (author's rule, applies to puppets too; checked by ktits_ally_purge_kaz)\nktits_ally_kaz_excluded = {\n\thas_government = casuality\n\tis_in_faction = yes\n\tis_faction_leader = no\n\tany_allied_country = {\n\t\tis_faction_leader = yes\n\t\tNOT = { has_government = casuality }\n\t}\n}\n\n"
     tr += "# ROOT = the leader, FROM = the invited country: the same ideology group or a common enemy\nktits_ally_invite_match = {\n\tktits_ally_kaz_ok = yes\n\tOR = {\n\t\tktits_ally_group_match = yes\n\t\tktits_ally_common_enemy = yes\n\t}\n}\n\n"
-    tr += "# any scope = a country: a spirit that bars founding, requesting, accepting and being invited to an alliance (Eternal Neutrality and, for now identical to it, Baku Powder Keg)\nktits_ally_barred = {\n\tOR = {\n\t\thas_idea = ktits_eternal_neutrality\n\t\thas_idea = ktits_baku_powder_keg\n\t}\n}\n\n"
+    tr += "# any scope = a country: a spirit that bars founding, requesting, accepting and being invited to an alliance (Eternal Neutrality and, Baku Powder Keg)\nktits_ally_barred = {\n\tOR = {\n\t\thas_idea = ktits_eternal_neutrality\n\t\thas_idea = ktits_baku_powder_keg\n\t}\n}\n\n"
     tr += ("# scope = a member that joined an alliance of ANOTHER ideology group through the common-enemy rule (flag ktits_ally_war_guest): the leader of its alliance is still at war with a country that is at war with the member\n"
            "# (inside any_country PREV = the leader, PREV.PREV = the member). When this stops being true the flag is cleared by ktits_ally_check_ideology and the ideology check applies again\n"
            "ktits_ally_war_guest_ok = {\n\tany_allied_country = {\n\t\tis_faction_leader = yes\n\t\tany_country = {\n\t\t\thas_war_with = PREV\n\t\t\thas_war_with = PREV.PREV\n\t\t}\n\t}\n}\n\n")
@@ -198,7 +198,9 @@ def build(M, lore2tag):
     for lt in BAKU_LORE:
         t = lore2tag.get(lt)
         if t:
-            ef += f"\tif = {{\n\t\tlimit = {{ country_exists = {t} }}\n\t\t{t} = {{\n\t\t\tadd_ideas = ktits_baku_powder_keg\n\t\t}}\n\t}}\n"
+            ef += (f"\tif = {{\n\t\tlimit = {{ country_exists = {t} NOT = {{ has_global_flag = ktits_powder_baku_closed }} }}\n"
+                   f"\t\t{t} = {{\n\t\t\tif = {{\n\t\t\t\tlimit = {{ NOT = {{ has_country_flag = ktits_powder_left }} }}\n"
+                   "\t\t\t\tadd_ideas = ktits_baku_powder_keg\n\t\t\t}\n\t\t}\n\t}\n")
     ef += "\tevery_country = {\n\t\tktits_ally_costs = yes\n\t\tktits_ally_allow_found = yes\n\t\tktits_ally_purge_barred = yes\n\t\tktits_ally_purge_kaz = yes\n\t\tktits_ally_sync_subjects = yes\n\t}\n}\n\n"
     ef += "# scope = any country: the engine rule can_create_factions is off by default (vanilla gives it with spirits and focuses removed from the mod); the rule is yes only for ktits_ally_can_found, no for the others outside an alliance (a real ban). Members and leaders are not touched (does set_rule no dissolve a faction? [uncertain]). Monthly too: released countries appear later\nktits_ally_allow_found = {\n\tif = {\n\t\tlimit = { ktits_ally_can_found = yes }\n\t\tset_rule = { can_create_factions = yes }\n\t}\n\telse_if = {\n\t\tlimit = { is_in_faction = no }\n\t\tset_rule = { can_create_factions = no }\n\t}\n}\n\n"
     ef += ("# scope = an overlord: its subjects are always in its alliance (author's rule). Scope inside: the subject, PREV = the overlord. Subjects cannot leave (the diplomacy trigger is blocked), the monthly check repairs the rest\n"
@@ -423,7 +425,7 @@ ktits_ally_track = {
                  f"\t\t\tmodifier = {{\n" + (f"\t\t\t\t{mod}\n" if mod else "") + "\t\t\t}\n\t\t}\n")
     idea += "\t}\n}\n"
     w("common/ideas/ktits_alliance_ideas.txt", idea)
-    w("common/ideas/ktits_neutrality_ideas.txt", "# national spirit \"Вечный нейтралитет\" (author's rule): no founding of and no joining to alliances (the decisions check it)\nideas = {\n\tcountry = {\n\t\tktits_eternal_neutrality = {\n\t\t\tpicture = generic_neutrality_drift_bonus\n\t\t\tallowed = {\n\t\t\t\talways = no\n\t\t\t}\n\t\t\tremoval_cost = -1\n\t\t\tmodifier = {\n\t\t\t\tcustom_modifier_tooltip = ktits_eternal_neutrality_tt\n\t\t\t}\n\t\t}\n\t\t# national spirit Baku Powder Keg (author rule): for now works exactly like Eternal Neutrality, a placeholder for a future mechanic (the triggers check ktits_ally_barred)\n\t\tktits_baku_powder_keg = {\n\t\t\tpicture = generic_guerilla_warfare\n\t\t\tallowed = {\n\t\t\t\talways = no\n\t\t\t}\n\t\t\tremoval_cost = -1\n\t\t\tmodifier = {\n\t\t\t\tcustom_modifier_tooltip = ktits_baku_powder_keg_tt\n\t\t\t}\n\t\t}\n\t}\n}\n")
+    w("common/ideas/ktits_neutrality_ideas.txt", "# national spirit \"Вечный нейтралитет\" (author's rule): no founding of and no joining to alliances (the decisions check it)\nideas = {\n\tcountry = {\n\t\tktits_eternal_neutrality = {\n\t\t\tpicture = generic_neutrality_drift_bonus\n\t\t\tallowed = {\n\t\t\t\talways = no\n\t\t\t}\n\t\t\tremoval_cost = -1\n\t\t\tmodifier = {\n\t\t\t\tcustom_modifier_tooltip = ktits_eternal_neutrality_tt\n\t\t\t}\n\t\t}\n\t\t# national spirit Baku Powder Keg (author rule): opens military preparation decisions and uses ktits_ally_barred\n\t\tktits_baku_powder_keg = {\n\t\t\tpicture = generic_guerilla_warfare\n\t\t\tallowed = {\n\t\t\t\talways = no\n\t\t\t}\n\t\t\tremoval_cost = -1\n\t\t\tmodifier = {\n\t\t\t\tcustom_modifier_tooltip = ktits_baku_powder_keg_tt\n\t\t\t}\n\t\t}\n\t}\n}\n")
     # (the opinion modifier ktits_ally_insult was removed with the refusal events)
     pass
 
@@ -644,7 +646,7 @@ ktits_ally_track = {
     add("ktits_eternal_neutrality_tt", "Нельзя основать альянс и вступить в альянс.", "Cannot found or join an alliance.")
     add("ktits_baku_powder_keg", "Бакинская пороховая бочка")
     add("ktits_baku_powder_keg_desc", "Каждый сосед уверен, что нефть и перевалы этой земли принадлежат ему по праву, и у каждого в сейфе лежит карта с красной линией. Дипломаты ходят по краю бочки с порохом, а в союзы вступают шёпотом: любое неосторожное рукопожатие может стать искрой.")
-    add("ktits_baku_powder_keg_tt", "Пока действует так же, как «Вечный нейтралитет»: нельзя основать альянс и вступить в альянс (заглушка будущей механики).", "For now works like Eternal Neutrality: cannot found or join an alliance (a placeholder for a future mechanic).")
+    add("ktits_baku_powder_keg_tt", "Открывает решения военной подготовки. Нельзя основать альянс или вступить в него.", "Unlocks military preparation decisions. Prevents founding or joining an alliance.")
     add("ktits_alliance.14.t", "Альянс основан")
     add("ktits_alliance.14.d", "[FROM.GetName] вступила в наш новый альянс. Пустой зал заседаний наконец-то занят, печать поставлена, а значит, мы больше не одиночки с красивым названием. Во главе стоим мы: кто основал, тот и держит перо.")
     add("ktits_alliance.14.a", "За новый союз")

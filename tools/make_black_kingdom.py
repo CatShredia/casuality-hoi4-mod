@@ -249,7 +249,9 @@ decision("contest", "restore", "Восстановить прежний поря
          "Сторонники трона больше не ждут согласия военного правительства.", 0, civil_war,
          flag("camp_reaction"), f"{minimum('reaction', 70)} {ready} has_civil_war = no")
 decision("contest", "second_march", "Второй марш на столицу",
-         "Офицеры Дамира требуют от правительства распустить оппозицию.", 0, f"{mark('damir_won')} clr_country_flag = {key('contest_open')}",
+         "Офицеры Дамира требуют от правительства распустить оппозицию.", 0,
+         f"{mark('damir_won')} clr_country_flag = {key('contest_open')} "
+         f"promote_character = {{ character = {key('damir')} ideology = fascism_ideology }} {politics('fascism')}",
          f"{flag('camp_military')} {negate(flag('damir_won'))}", f"{minimum('military',70)} {ready}")
 decision("contest", "people_first", "Народ прежде государства",
          "Народные собрания направляют представителей в новый временный кабинет.", 0,
@@ -527,7 +529,8 @@ focus('victory', 'Победа Дамира',
       0, 4, 35, "add_war_support = 0.05", '', flag("damir_won"), (), 20)
 focus('blackshirts', 'Чёрнорубашечники у власти',
       'Новая власть проводит марш и обещает стране силу.',
-      0, 5, 70, new_government("fascism") + " add_stability = 0.05 " + fire(3), 'victory', popularity("fascism", 50), (), 15)
+      0, 5, 70, new_government("fascism") + " add_stability = 0.05 " + fire(3), 'victory',
+      either(gov("fascism"), popularity("fascism", 50)), (), 15)
 focus('sphere', 'Дамирская Сфера Прорыва',
       'Токомэ предлагает соседям объединение под своим руководством.',
       0, 6, 70, "add_political_power = 50", 'blackshirts', gov("fascism"), (), 5)
