@@ -218,7 +218,7 @@ event(2, "Судьба Сепуха",
       ("Казнить", f"{mark('sepukh_dead')} retire_character = {key('sepukh')}", 35))
 event(3, "Последний марш Дамира",
       "Дамир объявляет политическую борьбу оконченной. По улицам Токомэ строем идут чернорубашечники.",
-      ("Закрепить новый порядок", "set_popularities = { fascism = 100 } " + close_crisis, 100))
+      ("Закрепить новый порядок", when(negate(settled), "set_popularities = { fascism = 100 } " + close_crisis), 100))
 event(4, "Возвращение прежнего порядка",
       "Сторонники трона вернулись в столицу. Храмовые общины готовятся принять распоряжения новой власти.",
       ("Завершить борьбу", close_crisis + " " + setvar("faith", 20), 100))
@@ -251,7 +251,8 @@ decision("contest", "restore", "Восстановить прежний поря
 decision("contest", "second_march", "Второй марш на столицу",
          "Офицеры Дамира требуют от правительства распустить оппозицию.", 0,
          f"{mark('damir_won')} clr_country_flag = {key('contest_open')} "
-         f"promote_character = {{ character = {key('damir')} ideology = fascism_ideology }} {politics('fascism')}",
+         f"promote_character = {{ character = {key('damir')} ideology = fascism_ideology }} {politics('fascism')} "
+         "set_popularities = { fascism = 100 } " + close_crisis,
          f"{flag('camp_military')} {negate(flag('damir_won'))}", f"{minimum('military',70)} {ready}")
 decision("contest", "people_first", "Народ прежде государства",
          "Народные собрания направляют представителей в новый временный кабинет.", 0,
@@ -341,11 +342,13 @@ def ai_focus(suffix, weight):
         f"modifier = {{ factor = 0 {negate(default)} {negate(selected)} }} "
         f"modifier = {{ factor = 100 {selected} }} }}")
 
-def focus(suffix, title, description, x, y, days, effect, parent="", condition="", rivals=(), ai=5):
+def focus(suffix, title, description, x, y, days, effect, parent="", condition="", rivals=(),
+          ai=5, *, icon="major_war"):
     fid = localized(key("f_" + suffix), title, description)
-    lines = [f" id = {fid}", " icon = GFX_goal_generic_major_war", f" x = {x} y = {y} cost = {days // 7}"]
-    if parent:
-        lines.append(f" prerequisite = {{ focus = {key('f_' + parent)} }}")
+    lines = [f" id = {fid}", f" icon = GFX_goal_generic_{icon}", f" x = {x} y = {y} cost = {days // 7}"]
+    parents = (parent,) if isinstance(parent, str) and parent else parent
+    for requirement in parents:
+        lines.append(f" prerequisite = {{ focus = {key('f_' + requirement)} }}")
     if rivals:
         lines.append(" mutually_exclusive = { " + " ".join(f"focus = {key('f_' + item)}" for item in rivals) + " }")
     if condition:
@@ -413,6 +416,16 @@ targets = {
 black_target = "event_target:ktits_black_republic"
 still_republic = f"country_exists = {black_target} " + at(black_target, post_coup)
 open_diplomacy = f"{no_crisis} {either(public, gov('fascism'))}"
+
+
+def irakut_mission(influence, relations):
+    return " ".join(
+        when(f"country_exists = {tag} {negate(f'has_war_with = {tag}')}",
+             adjust("influence_" + suffix, influence) + " " + opinion(tag, relations))
+        for suffix, (tag, _) in targets.items()
+    )
+
+
 influence_checks = []
 category("influence", "Влияние в Иракуте", "Посланники Токомэ ищут партнёров в портах и столицах Иракута. "
          "Иракиккистан [?ktits_black_influence_irakikkistan] • Ирракия [?ktits_black_influence_irrakia] • Муси [?ktits_black_influence_musi].",
@@ -551,7 +564,9 @@ focus('equality', 'Равенство и модернизация',
       4, 5, 70, new_government("communism") + f" add_ideas = {key('modernization')}", 'communism', popularity("communism", 50), (), 5)
 focus('soviet', 'Союз с Советским Союзом',
       'Токомэ направляет в Ваньград предложение о сотрудничестве.',
-      4, 6, 70, opinion(SOV, 40) + " " + when(eligible_join, at(SOV, fire(25))), 'equality', f"country_exists = {SOV} {gov('communism')} {eligible_join} {negate(f'has_war_with = {SOV}')}", (), 5)
+      4, 6, 70, opinion(SOV, 40) + " " + when(eligible_join, at(SOV, fire(25))), 'equality',
+      f"country_exists = {SOV} {gov('communism')} {either(eligible_join, f'is_in_faction_with = {SOV}')} "
+      f"{negate(f'has_war_with = {SOV}')}", (), 5)
 focus('fog', 'Туман над морем',
       'С моря пришёл туман, и на острове обсуждают, что он несёт вместе с собой.',
       7, 0, 35, casual(-5), '', not_puppet, (), 5)
@@ -641,10 +656,10 @@ focus('coastal_drill', 'Подготовка эскорта',
       23, 3, 70, "navy_experience = 50", 'coastal_fleet', '', (), 5)
 focus('army', 'Армия острова',
       'Командование проверяет численность частей и запасы снаряжения.',
-      27, 0, 35, "army_experience = 25", '', '', (), 5)
+      29, 0, 35, "army_experience = 25", '', '', (), 5)
 focus('infantry', 'Подготовка пехоты',
       'Инструкторы учат новобранцев действовать вместе в горах и на равнинах.',
-      27, 1, 70, research("infantry_weapons"), 'army', '', (), 5)
+      29, 1, 70, research("infantry_weapons"), 'army', '', (), 5)
 focus('army_depot', 'Снабжение частей',
       'Армейские склады согласовывают поставки с железными дорогами и портами.',
       25, 2, 70, f"add_ideas = {key('army_depots')}", 'infantry', '', (), 5)
@@ -656,10 +671,98 @@ focus('reserve', 'Резерв острова',
       27, 3, 70, f"add_ideas = {key('reserve')}", 'coastal_forts', '', (), 5)
 focus('expeditions', 'Подготовка экспедиций',
       'Командиры разрабатывают планы переброски войск за море.',
-      29, 2, 70, "army_experience = 25 add_war_support = 0.03", 'infantry', '', ('coastal_forts',), 5)
+      31, 2, 70, "army_experience = 25 add_war_support = 0.03", 'infantry', '', ('coastal_forts',), 5)
 focus('marines', 'Учения морской пехоты',
       'Части учатся высаживаться с кораблей и закрепляться на берегу.',
-      29, 3, 70, research("marine_tech"), 'expeditions', '', (), 5)
+      31, 3, 70, research("marine_tech"), 'expeditions', '', (), 5)
+
+# Political outcomes have their own continuations. The civil-war winners can
+# start their routes even when the winning side inherited a fresh focus tree.
+theology = f"{no_crisis} {gov('theology')}"
+fascism = f"{no_crisis} {gov('fascism')}"
+democratic = f"{no_crisis} {gov('democratic')}"
+communism = f"{no_crisis} {gov('communism')}"
+idea("restored_court", "Восстановленный двор",
+     "Из дворца вновь рассылают распоряжения, скреплённые печатями храмовых общин.",
+     "political_power_gain = 0.10")
+idea("closed_island", "Закрытые гавани",
+     "Приходы пополняют запасы, пока дозоры сверяют списки судов у острова.",
+     "stability_factor = 0.05 war_support_factor = -0.05")
+idea("civic_charter", "Гражданские гарантии",
+     "В городских канцеляриях вывешивают правила, по которым жители могут обратиться к правительству.",
+     "stability_factor = 0.05")
+idea("worker_schools", "Рабочие училища",
+     "Мастера уходят из цехов после смены, чтобы учить рабочих читать чертежи.",
+     "industrial_capacity_factory = 0.05")
+idea("occupation_staff", "Заморские комендатуры",
+     "Коменданты ведут общие списки гарнизонов и согласуют их снабжение с портами.",
+     "resistance_growth = -0.10")
+
+focus('restored_court', 'Восстановить двор',
+      'После войны посланники общин снова поднимаются по ступеням Императорского дворца.',
+      -4, 4, 35, f"add_ideas = {key('restored_court')}", condition=theology, ai=20, icon="political_pressure")
+focus('temple_registers', 'Приходские книги',
+      'Священнослужители восстанавливают записи о семьях, запасах и пожертвованиях.',
+      -4, 5, 35, adjust("faith", 15) + " add_political_power = 25",
+      'restored_court', theology, icon="political_pressure")
+focus('temple_schools', 'Школы при храмах',
+      'Учителя при храмах берут на обучение тех, кто потерял школу во время войны.',
+      -4, 6, 70, "add_to_variable = { var = ktits_spec_own value = 5 } ktits_education_update = yes",
+      'temple_registers', theology, icon="production")
+focus('closed_island', 'Закрыть гавани',
+      'Двор возвращает дозоры в гавани и поручает общинам обеспечивать остров своими запасами.',
+      -4, 7, 70, f"add_ideas = {key('closed_island')} " + coastal_fort,
+      'temple_schools', theology, icon="defence")
+
+focus('irakut_command', 'Штаб походов за пролив',
+      'В штабе Токомэ сводят карты высадок и списки судов, которые могут взять десант.',
+      -1, 7, 35, research("marine_tech") + " army_experience = 20",
+      'blackshirts', fascism, ai=15, icon="major_war")
+focus('sphere_mission', 'Посланники Сферы Прорыва',
+      'Офицеры и дипломаты везут один устав в три столицы Иракута.',
+      1, 7, 35, irakut_mission(20, 10), 'sphere', fascism, ai=15, icon="political_pressure")
+focus('occupation_staff', 'Управление заморскими округами',
+      'Коменданты собирают сведения о портах и готовят администрации для занятых округов.',
+      1, 8, 35, f"add_ideas = {key('occupation_staff')} add_political_power = 25",
+      ('irakut_command', 'sphere_mission'), fascism, icon="political_pressure")
+for column, (suffix, (tag, title)) in enumerate(targets.items()):
+    target_gate = (
+        f"country_exists = {tag} is_subject = no "
+        + at(tag, f"{negate('is_subject_of = ROOT')} {negate('is_in_faction_with = ROOT')}")
+        + f" {negate(f'has_war_with = {tag}')} {negate(f'has_wargoal_against = {tag}')}"
+    )
+    focus('demand_' + suffix, f'План вторжения — {title}',
+          f'Штаб выводит на карту конвои и дивизии для похода на страну {title}.',
+          -2 + 2 * column, 9, 70,
+          when(target_gate, f"create_wargoal = {{ type = puppet_wargoal_focus target = {tag} }}"),
+          'occupation_staff', f"{fascism} {target_gate}", ai=10)
+
+focus('civic_charter', 'Гарантии гражданской власти',
+      'Кабинет Хирано закрепляет право городов подавать жалобы и следить за расходами правительства.',
+      4, 7, 35, f"add_ideas = {key('civic_charter')}",
+      'civil_cabinet', democratic, icon="political_pressure")
+focus('trade_delegations', 'Торговые делегации в Иракуте',
+      'Республиканские посланники обсуждают поставки и обслуживание судов с торговцами Иракута.',
+      4, 8, 70, irakut_mission(20, 10),
+      ('civic_charter', 'peace'), democratic, icon="production")
+focus('british_ports', 'Согласовать маршруты с Бриттаном',
+      'Лоцманы обеих стран отмечают гавани, где торговые суда могут пополнить запасы.',
+      4, 9, 35, "add_equipment_to_stockpile = { type = convoy_1 amount = 40 producer = ROOT }",
+      'trade_delegations', f"{democratic} country_exists = {BRT} is_in_faction_with = {BRT}", icon="production")
+
+focus('worker_schools', 'Рабочие училища',
+      'Рабочие советы устраивают вечерние занятия для новых мастеров и наладчиков.',
+      6, 7, 35, f"add_ideas = {key('worker_schools')} " + adjust("industrial", 10),
+      'equality', communism, icon="production")
+focus('irakut_technicians', 'Технические миссии в Иракуте',
+      'Данька Куро отправляет инженеров обсуждать стройки с промышленниками Иракута.',
+      6, 8, 70, irakut_mission(20, 10),
+      'worker_schools', communism, icon="production")
+focus('soviet_designs', 'Совместное проектное бюро',
+      'Проектировщики в Токомэ и Ваньграде сверяют чертежи машин для островных заводов.',
+      6, 9, 35, research("industry") + " add_to_variable = { var = ktits_spec_foreign value = 5 } ktits_education_update = yes",
+      ('irakut_technicians', 'soviet'),
+      f"{communism} country_exists = {SOV} is_in_faction_with = {SOV}", icon="production")
 
 # Occupation uses the game's occupied-country and occupied-state scopes, including annexed targets.
 occupied = "has_resistance = yes NOT = { is_core_of = ROOT }"
@@ -799,6 +902,11 @@ phase_ideas = (
     ("modernization", f"{gov('communism')} {focus_done('equality')}"),
     ("fog_coast", f"{not_puppet} {focus_done('coast')}"),
     ("sphere_leader", f"{sphere_active} any_allied_country = {{ is_in_faction_with = ROOT }}"),
+    ("restored_court", f"{theology} {focus_done('restored_court')}"),
+    ("closed_island", f"{theology} {focus_done('closed_island')}"),
+    ("civic_charter", f"{democratic} {focus_done('civic_charter')}"),
+    ("worker_schools", f"{communism} {focus_done('worker_schools')}"),
+    ("occupation_staff", f"{fascism} {focus_done('occupation_staff')}"),
 )
 
 

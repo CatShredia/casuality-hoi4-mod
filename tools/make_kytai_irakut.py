@@ -17,6 +17,10 @@ M = Path(a.mod)
 tags_file = M / 'common/country_tags/02_countries.txt'
 states_dir = M / 'history/states'
 backup_dir = L.REPO / 'no_commit/temp/backup_kytai_start'
+land_oobs = ('AFR_1936.txt', 'AFR_1936_nsb.txt')
+naval_oobs = ('AFR_1936_naval.txt', 'AFR_1936_naval_mtg.txt')
+division_block = re.compile(r'(?ms)^[ \t]*division\s*=\s*\{[^{}]*?^[ \t]*\}')
+template_block = re.compile(r'(?ms)^division_template\s*=\s*\{.*?^\}')
 
 def state_path(sid):
     p = states_dir / f'{sid}.txt'
@@ -32,11 +36,70 @@ def replace_owner(sid, permitted, owner):
     text = text[:m.start(2)] + owner + text[m.end(2):]
     p.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
 
+def partition_land_oob(source, province_owners):
+    head, marker, tail = source.partition('units = {')
+    assert marker, 'Kytai OOB is missing its units block'
+    templates = template_block.findall(head)
+    assert templates, 'Kytai OOB is missing division templates'
+    divisions = {tag: [] for tag in D.KYT}
+    matches = list(division_block.finditer(tail))
+    assert matches and len(matches) == len(re.findall(r'(?m)^\s*division\s*=\s*\{', tail)), 'Kytai OOB has an unsupported division block'
+    moved = set()
+    parent_last_division = None
+    for match in matches:
+        block = match.group()
+        location = re.search(r'\blocation\s*=\s*(\d+)', block)
+        assert location, 'Kytai division has no starting province'
+        province = int(location.group(1))
+        assert province in province_owners, f'Kytai division province {province} is outside the split'
+        owner = province_owners[province]
+        divisions[owner].append(block)
+        if owner != 'AFR':
+            moved.add(match.start())
+        else:
+            parent_last_division = match.start()
+    assert parent_last_division is not None, 'Kytai OOB is missing AFR divisions'
+    parent_reserves = []
+    for tag, (city, infantry, militia) in D.KYTAI_RESERVES.items():
+        reserves = []
+        for locations, template, equipment in ((infantry, 'Infantry Division', 0.8),
+                                                (militia, 'Militia Division', 0.75)):
+            assert f'name = "{template}"' in head, f'Kytai OOB is missing {template}'
+            for province in locations:
+                assert province_owners.get(province) == tag, f'{tag}: reserve province {province} is outside starting territory'
+                reserves.append(
+                    f'\tdivision = {{\n'
+                    f'\t\tname = "{len(reserves) + 1}-я дивизия резерва {city}"\n'
+                    f'\t\tlocation = {province}\n'
+                    f'\t\tdivision_template = "{template}"\n'
+                    '\t\tstart_experience_factor = 0.1\n'
+                    f'\t\tstart_equipment_factor = {equipment}\n'
+                    '\t}'
+                )
+        if tag == 'AFR':
+            parent_reserves = reserves
+        else:
+            divisions[tag].extend(reserves)
+
+    def retain_parent_division(match):
+        if match.start() in moved:
+            return ''
+        if match.start() == parent_last_division:
+            return '\n'.join((match.group(), *parent_reserves))
+        return match.group()
+
+    generated = {
+        tag: '\n\n'.join(templates) + '\n\nunits = {\n' + '\n'.join(divisions[tag]) + '\n}\n'
+        for tag in extra_tags
+    }
+    generated['AFR'] = head + marker + division_block.sub(retain_parent_division, tail)
+    return generated
+
 extra_tags = set(D.KYT) - {'AFR'}
 if a.restore:
     previously_split = bool(re.search(r'(?m)^X01\s*=', tags_file.read_text(encoding='utf-8-sig')))
     if previously_split:
-        for filename in ('AFR_1936.txt', 'AFR_1936_nsb.txt', 'AFR_1936_naval.txt', 'AFR_1936_naval_mtg.txt'):
+        for filename in (*land_oobs, *naval_oobs):
             src = backup_dir / filename
             assert src.exists(), f'missing original unit backup {src}'
             shutil.copyfile(src, M / 'history/units' / filename)
@@ -59,9 +122,16 @@ actual = {sid for sid, st in info['states'].items() if st['owner'] == 'AFR'}
 expected = {sid for _, _, ids in D.KYT.values() for sid in ids}
 assert len(expected) == sum(len(ids) for _, _, ids in D.KYT.values()) and actual == expected, f'Kytai states changed: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}'
 assert not (extra_tags & set(info['tags'])), 'new X tags already used'
+province_owners = {province: tag for tag, (_, _, ids) in D.KYT.items()
+                   for sid in ids for province in info['states'][sid]['provs']}
+unit_dir = M / 'history/units'
+partitions = {
+    filename: partition_land_oob((unit_dir / filename).read_text(encoding='utf-8-sig'), province_owners)
+    for filename in land_oobs
+}
 backup_dir.mkdir(parents=True, exist_ok=True)
-for filename in ('AFR_1936.txt', 'AFR_1936_nsb.txt', 'AFR_1936_naval.txt', 'AFR_1936_naval_mtg.txt'):
-    src = M / 'history/units' / filename
+for filename in (*land_oobs, *naval_oobs):
+    src = unit_dir / filename
     assert src.is_file(), f'missing Kytai unit file {src}'
     shutil.copyfile(src, backup_dir / filename)
 for sid, (old, _) in D.ENCLAVES.items():
@@ -102,7 +172,6 @@ for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
     if tag == 'AFR':
         continue
     cap = max(ids, key=lambda sid: (sum(v for _, v in info['states'][sid]['vps']), info['states'][sid]['manpower']))
-    prov = info['states'][cap]['provs'][0]
     rgb = tuple(round(255*x) for x in colorsys.hsv_to_rgb((0.025 + i*0.095) % 1, 0.48, 0.72))
     color_entries.append(f'{tag} = {{\n\tcolor = rgb {{ {rgb[0]} {rgb[1]} {rgb[2]} }}\n\tcolor_ui = rgb {{ {rgb[0]} {rgb[1]} {rgb[2]} }}\n}}\n')
     text = re.sub(r'color\s*=\s*\{[^}]*\}', 'color = { %d %d %d }' % rgb, base, count=1)
@@ -111,8 +180,7 @@ for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
     ruling_party = 'communism' if tag == 'X06' else 'neutrality'
     popularity = 'democratic = 10 fascism = 10 communism = 60 neutrality = 20' if tag == 'X06' else 'democratic = 10 fascism = 10 communism = 10 neutrality = 70'
     (M / f'common/characters/{tag}.txt').write_text(f'characters = {{\n\t{tag}_leader = {{\n\t\tname = "{leader}"\n\t\tcountry_leader = {{ ideology = {leader_ideology} traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n\t{tag}_casuality_leader = {{\n\t\tname = "Казуал-Предводитель"\n\t\tcountry_leader = {{ ideology = casuality_ideology traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n}}\n', encoding='utf-8-sig')
-    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = {ruling_party} last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ {popularity} casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_1\noob = "{tag}_1936"\n', encoding='utf-8')
-    (M / f'history/units/{tag}_1936.txt').write_text(f'division_template = {{ name = "Militia Division" regiments = {{ infantry = {{ x = 0 y = 0 }} infantry = {{ x = 0 y = 1 }} infantry = {{ x = 1 y = 0 }} infantry = {{ x = 1 y = 1 }} }} }}\nunits = {{ division = {{ name = "{tag} 1st Militia" location = {prov} division_template = "Militia Division" start_experience_factor = 0.1 start_equipment_factor = 0.8 }} }}\n', encoding='utf-8')
+    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = {ruling_party} last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ {popularity} casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_1\noob = "{tag}_1936"\nif = {{ limit = {{ has_dlc = "No Step Back" }} set_oob = "{tag}_1936_nsb" }}\n', encoding='utf-8')
     for d in ('gfx/flags', 'gfx/flags/medium', 'gfx/flags/small'):
         shutil.copyfile(M / d / 'AFR.tga', M / d / f'{tag}.tga')
     for lang in ('russian', 'english'):
@@ -124,17 +192,16 @@ for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
         t += f' {tag}:0 "{nm}"\n {tag}_DEF:0 "{nm}"\n {tag}_ADJ:0 "{nm}"\n'
         p.write_bytes(b'\xef\xbb\xbf' + t.encode('utf-8'))
 
-# Keep the original Kytai army/fleet in the territory retained by AFR.
-parent_provinces = {p for sid in D.KYT['AFR'][2] for p in info['states'][sid]['provs']}
-capital_province, home_port = 3056, 3057
-assert capital_province in parent_provinces and home_port in parent_provinces
-for filename in ('AFR_1936.txt', 'AFR_1936_nsb.txt'):
-    p = M / 'history/units' / filename
-    t = p.read_text(encoding='utf-8-sig')
-    t = re.sub(r'(\blocation\s*=\s*)(\d+)', lambda m: m.group(1) + (m.group(2) if int(m.group(2)) in parent_provinces else str(capital_province)), t)
-    p.write_text(t, encoding='utf-8')
-for filename in ('AFR_1936_naval.txt', 'AFR_1936_naval_mtg.txt'):
-    p = M / 'history/units' / filename
+for filename, by_tag in partitions.items():
+    for tag, text in by_tag.items():
+        (unit_dir / filename.replace('AFR', tag, 1)).write_text(text, encoding='utf-8')
+
+# AFR retains its fleet and air OOBs.
+parent_provinces = {province for province, owner in province_owners.items() if owner == 'AFR'}
+home_port = 3057
+assert home_port in parent_provinces
+for filename in naval_oobs:
+    p = unit_dir / filename
     t = p.read_text(encoding='utf-8-sig')
     t = re.sub(r'(\b(?:naval_base|location)\s*=\s*)(\d+)', lambda m: m.group(1) + (m.group(2) if int(m.group(2)) in parent_provinces else str(home_port)), t)
     p.write_text(t, encoding='utf-8')

@@ -3,7 +3,7 @@ import argparse
 import re
 from pathlib import Path
 
-from kytai_focus_data import FOCUS_TEXT, UNITY_FACTORIES
+from kytai_focus_data import AFR_DEVELOPMENT, FOCUS_TEXT, UNITY_FACTORIES
 from kytai_irakut_data import KYT
 import lore_data as L
 
@@ -176,10 +176,9 @@ effects += block(P + "tick", f"{P}maintain_centre = yes\n{P}track_subjects = yes
                      + "\n".join(build_factory(key) for key in UNITY_FACTORIES)))
 
 on_actions += block("on_daily", block("effect",
-    condition_effect(COUNTRY, f"{P}tick = yes")))
+    condition_effect(COUNTRY, f"{P}tick = yes\n{P}campaign_tick = yes\n{P}update_union_morale = yes")))
 on_actions += block("on_annex", block("effect", "".join(
     block(tag, condition_effect("exists = no", f"{P}tick = yes")) for tag in KYT)))
-on_actions += "}\n"
 
 AI_PATHS = {
     "AFR": (
@@ -196,6 +195,8 @@ AI_PATH_BY_FOCUS = {
     for tag, options in AI_PATHS.items()
     for option, focus_key, weight, _ in options
 }
+HISTORICAL = "is_historical_focus_on = yes"
+HISTORICAL_PATH = {"afr": "CONGRESS", "x06": "COMMON_REPUBLIC"}
 
 
 def focus_ai(key):
@@ -204,14 +205,17 @@ def focus_ai(key):
             "afr_staff": 1000, "x06_opposition": 1000,
             "afr_order": 220, "x06_congress": 220,
             "land": 150, "delegates": 120,
+            "afr_loyal_delegates": 100, "afr_loyal_protocol": 100, "x06_councils": 100,
         }
         return f"factor = {priority.get(key, 6)}"
     tag, option, weight = AI_PATH_BY_FOCUS[key]
     chosen = f"has_game_rule = {{ rule = ktits_{tag}_paths option = {option} }}"
     default = f"has_game_rule = {{ rule = ktits_{tag}_paths option = DEFAULT }}"
+    historical_weight = "add = 1000" if option == HISTORICAL_PATH[tag] else "factor = 0"
     return (f"factor = {weight}\n"
             + block("modifier", f"factor = 0\nNOR = {{ {chosen} {default} }}")
-            + block("modifier", f"add = 1000\n{chosen}"))
+            + block("modifier", f"add = 1000\n{chosen}")
+            + block("modifier", f"{historical_weight}\n{default}\n{HISTORICAL}"))
 
 
 def write_ai_rules():
@@ -238,7 +242,10 @@ def write_ai_rules():
 
 def focus(key, x, y, parent, reward, *, prerequisite="", exclusive=(), branch="", once=False):
     fid = P + key
-    title, days, description = FOCUS_TEXT[key]
+    if key in AFR_DEVELOPMENT:
+        days, title, description = AFR_DEVELOPMENT[key]
+    else:
+        title, days, description = FOCUS_TEXT[key]
     localize(fid, title, description)
     body = (f"id = {fid}\nicon = GFX_goal_generic_major_war\n"
             f"x = {x}\ny = {y}\ncost = {days // 7}\n")
@@ -276,13 +283,18 @@ def experience(kind="army"):
 
 political_gates = []
 political_roots = [route[0] for route in PATHS.values()]
+LOCAL_GENERAL = "NOT = { original_tag = AFR }"
 focuses = focus("land", 140, 0, None, pp(25), branch=COUNTRY)
 focuses += focus("delegates", 140, 1, "land", stab())
 for x, (ideology, (entry, middle, end, _)) in zip(range(132, 149, 4), PATHS.items()):
     government = f"has_government = {ideology}"
+    general_gate = LOCAL_GENERAL if ideology == "neutrality" else ""
+    if general_gate:
+        government += "\n" + general_gate
     political_gates.append((entry, government))
     focuses += focus(entry, x, 2, "delegates", pp(25), prerequisite=government,
-                     exclusive=tuple(other for other in political_roots if other != entry), once=True)
+                     exclusive=tuple(other for other in political_roots if other != entry),
+                     branch=general_gate, once=True)
     if ideology == "neutrality":
         continue
     focuses += focus(middle, x, 3, entry, war_support(0.03) if ideology == "fascism" else stab(),
@@ -305,21 +317,30 @@ focuses += focus("headquarters", 149, 4, "independent", experience(), prerequisi
 focuses += focus("mandate", 149, 5, "headquarters", pp(50),
                  prerequisite=f"{NEUTRAL}\n{INDEPENDENT}", once=True)
 
+UNION_MORALE = P + "union_morale"
+UNION_UNFINISHED = f"NOT = {{ has_country_flag = {UNITED} }}"
+union_morale_reward = condition_effect(UNION_UNFINISHED, f"add_ideas = {UNION_MORALE}")
+
 focuses += focus("afr_staff", 157, 0, None, experience(), prerequisite=INDEPENDENT, branch="tag = AFR")
 focuses += focus("afr_order", 157, 1, "afr_staff",
                  pp(50) + "\n" + condition_effect(VALID_CENTRE, f"{P}maintain_centre = yes"),
                  prerequisite=INDEPENDENT)
-focuses += focus("afr_congress", 155, 2, "afr_order", stab(), exclusive=("afr_campaign",))
+focuses += focus("afr_congress", 155, 2, "afr_order", stab() + "\n" + union_morale_reward,
+                 exclusive=("afr_campaign",))
 focuses += focus("afr_proposals", 155, 3, "afr_congress", pp(50))
 focuses += focus("afr_joint", 155, 4, "afr_proposals", experience())
-focuses += focus("afr_campaign", 159, 2, "afr_order", war_support(0.05), exclusive=("afr_congress",))
+loyal_centre = f"tag = AFR\n{VALID_CENTRE}"
+focuses += focus("afr_loyal_delegates", 151, 3, "afr_congress", pp(35), prerequisite=loyal_centre)
+focuses += focus("afr_loyal_protocol", 151, 4, "afr_loyal_delegates", stab(), prerequisite=loyal_centre)
+focuses += focus("afr_campaign", 159, 2, "afr_order", war_support(0.05) + "\n" + union_morale_reward,
+                 exclusive=("afr_congress",))
 focuses += focus("afr_opposition", 159, 3, "afr_campaign", experience())
 focuses += focus("afr_army", 159, 4, "afr_opposition", factory("afr_army"))
 
 X06_COURSE = INDEPENDENT + "\nhas_government = communism"
 focuses += focus("x06_opposition", 166, 0, None, pp(25), prerequisite=X06_COURSE, branch="tag = X06")
 focuses += focus("x06_congress", 166, 1, "x06_opposition", stab(), prerequisite=X06_COURSE)
-focuses += focus("x06_republic", 164, 2, "x06_congress", pp(25), prerequisite=X06_COURSE,
+focuses += focus("x06_republic", 164, 2, "x06_congress", pp(25) + "\n" + union_morale_reward, prerequisite=X06_COURSE,
                  exclusive=("x06_independent",))
 focuses += focus("x06_councils", 164, 3, "x06_republic", pp(50), prerequisite=X06_COURSE)
 focuses += focus("x06_program", 164, 4, "x06_councils",
@@ -328,6 +349,23 @@ focuses += focus("x06_independent", 168, 2, "x06_congress", stab(0.05),
                  prerequisite=X06_COURSE, exclusive=("x06_republic",))
 focuses += focus("x06_defence", 168, 3, "x06_independent", experience(), prerequisite=X06_COURSE)
 focuses += focus("x06_own", 168, 4, "x06_defence", factory("x06_own"), prerequisite=X06_COURSE)
+
+localize(UNION_MORALE, "Войска объединения",
+         "В донесениях с передовой рядом с приказами штаба всё чаще встречаются названия родных городов и деревень.")
+union_morale_idea = block(UNION_MORALE,
+    "picture = generic_neutrality_drift_bonus\nallowed = { always = no }\nremoval_cost = -1\n"
+    + block("modifier", "army_core_attack_factor = 0.15"))
+write("common/ideas/ktits_kytai_union_morale.txt", block("ideas", block("country", union_morale_idea)))
+
+# Keep campaigns already in progress compatible with the new focus reward.
+union_morale_paths = any_of((
+    block("AND", "tag = AFR\n" + any_of((completed("afr_congress"), completed("afr_campaign")))),
+    block("AND", "tag = X06\n" + completed("x06_republic")),
+))
+union_morale_update = condition_effect(
+    f"{UNION_UNFINISHED}\nNOT = {{ has_idea = {UNION_MORALE} }}\n{union_morale_paths}",
+    f"add_ideas = {UNION_MORALE}")
+effects += block(P + "update_union_morale", union_morale_update)
 
 
 def rival(other):
@@ -361,6 +399,95 @@ focuses += focus("external_demands", 173, 2, "external_hangar", BORDER_EFFECT,
 focuses += focus("external_ocean", 177, 1, "external_border", experience("navy"), prerequisite=INTEGRITY)
 focuses += focus("external_navy", 177, 2, "external_ocean", wargoal("puppet_wargoal_focus", BLACK),
                  prerequisite=INTEGRITY + "\n" + BLACK_TARGET)
+
+afr_ideas = ""
+
+
+def institution(key, title, description, modifiers):
+    global afr_ideas
+    idea = P + "afr_" + key
+    localize(idea, title, description)
+    afr_ideas += block(idea, "picture = generic_neutrality_drift_bonus\nallowed = { always = no }\n"
+                            "removal_cost = -1\n" + block("modifier", modifiers))
+    return idea
+
+
+charter = institution("territorial_charter", "Хартия областей",
+                      "Договор позволяет областям восстанавливать свои учреждения за счёт общих средств.",
+                      "stability_factor = 0.05\npolitical_power_factor = 0.05")
+civil_service = institution("united_civil_service", "Гражданская служба Кытая",
+                           "Служащие областей поступают на государственную службу по единому порядку.",
+                           "stability_factor = 0.07\npolitical_power_factor = 0.10")
+commands = institution("district_command", "Военные округа",
+                      "Военные штабы обеспечивают новое правительство кадрами и связью между областями.",
+                      "war_support_factor = 0.05\nsupply_consumption_factor = -0.05")
+chief_staff = institution("united_staff", "Постоянный генеральный штаб",
+                         "Интенданты и офицерские школы работают по единым планам для всех округов.",
+                         "war_support_factor = 0.07\nsupply_consumption_factor = -0.08")
+authority_crisis = institution("authority_crisis", "Кризис центральной власти",
+                               "После потери областей совету приходится заново доказывать, что Бэйчжао может исполнить данные обещания.",
+                               "stability_factor = -0.05\npolitical_power_factor = -0.10")
+write("common/ideas/ktits_kytai_afr.txt", block("ideas", block("country", afr_ideas)))
+weekly_authority = condition_effect("tag = AFR\n" + f"has_country_flag = {UNITED}",
+    condition_effect(DIRECT + f"\nhas_idea = {authority_crisis}", f"remove_ideas = {authority_crisis}") +
+    condition_effect(f"has_war = no\nNOR = {{ {DIRECT} has_idea = {authority_crisis} }}",
+                     f"add_ideas = {authority_crisis}", key="else_if"))
+
+
+def afr_factory(kind):
+    return block("capital_scope", condition_effect("is_owned_by = ROOT\nis_controlled_by = ROOT",
+        "add_extra_state_shared_building_slots = 1\n"
+        + block("add_building_construction", f"type = {kind}\nlevel = 1\ninstant_build = yes")))
+
+
+def afr_development(key, x, y, parent, reward, condition=""):
+    return focus(key, x, y, parent, reward, branch="tag = AFR",
+                 prerequisite=INTEGRITY + "\n" + condition, once=True)
+
+
+def target_gate(tag, extra=""):
+    return f"NOT = {{ has_wargoal_against = {tag} }}\n" + block(tag, rival("ROOT") + extra)
+
+
+soviet = lore_tags["SVS"]
+saraykum = lore_tags["SRK"]
+musi, islands = lore_tags["MUS"], lore_tags["TRV"]
+western_targets = {tag: target_gate(tag, controlled_state(tag, BORDER_STATE)) for tag in MAGNOLIA}
+western_gate = any_of(block("AND", gate) for gate in western_targets.values())
+western_rewards = "".join(condition_effect(gate, wargoal("puppet_wargoal_focus", tag))
+                           for tag, gate in western_targets.items())
+steppe_gate = target_gate(saraykum, any_of(("is_neighbor_of = ROOT",
+                                         block("any_neighbor_country", "is_subject_of = ROOT"))))
+coast = controlled_state("ROOT", "is_coastal = yes")
+
+for data in (
+    ("afr_charter", 153, 5, "afr_joint", f"add_ideas = {charter}"),
+    ("afr_councils", 153, 6, "afr_charter", pp(50)),
+    ("afr_budget", 153, 7, "afr_councils", afr_factory("industrial_complex")),
+    ("afr_civil_service", 153, 8, "afr_budget", f"remove_ideas = {charter}\nadd_ideas = {civil_service}"),
+    ("afr_commands", 159, 5, "afr_army", f"add_ideas = {commands}"),
+    ("afr_demobilize", 159, 6, "afr_commands", stab(0.05)),
+    ("afr_supply_directorate", 159, 7, "afr_demobilize", afr_factory("arms_factory")),
+    ("afr_permanent_staff", 159, 8, "afr_supply_directorate",
+     f"remove_ideas = {commands}\nadd_ideas = {chief_staff}"),
+    ("afr_postwar_program", 163, 5, "afr_order", pp(50), any_of((completed("afr_charter"), completed("afr_commands")))),
+    ("afr_industrial_corridors", 163, 6, "afr_postwar_program",
+     block("add_tech_bonus", f"name = {P}afr_industry\nbonus = 0.5\nuses = 1\ncategory = industry")),
+    ("afr_river_logistics", 163, 7, "afr_industrial_corridors",
+     block("add_equipment_to_stockpile", "type = train_equipment_1\namount = 15\nproducer = ROOT")),
+    ("afr_air_schools", 163, 8, "afr_river_logistics", experience("air")),
+    ("afr_outer_policy", 174, 4, "external_border", pp(50)),
+    ("afr_north_surveys", 170, 5, "afr_outer_policy", experience()),
+    ("afr_north_claims", 170, 6, "afr_north_surveys", wargoal(P + "border_goal", soviet),
+     target_gate(soviet, controlled_state(soviet, BORDER_STATE))),
+    ("afr_west_staff", 174, 5, "afr_outer_policy", experience()),
+    ("afr_west_demands", 174, 6, "afr_west_staff", western_rewards, western_gate),
+    ("afr_steppe_demands", 174, 7, "afr_west_demands", wargoal("puppet_wargoal_focus", saraykum), steppe_gate),
+    ("afr_ocean_staff", 178, 5, "afr_outer_policy", experience("navy"), coast),
+    ("afr_musi_demands", 178, 6, "afr_ocean_staff", wargoal("puppet_wargoal_focus", musi), coast + target_gate(musi)),
+    ("afr_island_demands", 178, 7, "afr_musi_demands", wargoal("puppet_wargoal_focus", islands), coast + target_gate(islands)),
+):
+    focuses += afr_development(*data)
 
 begin, end = "# KTITS_KYTAI_UNITY_BEGIN", "# KTITS_KYTAI_UNITY_END"
 generic = mod / "common/national_focus/generic.txt"
@@ -421,34 +548,150 @@ def send_proposal(number):
 DIPLOMATIC = P + "diplomatic_candidate = yes"
 RECOGNITION = P + "recognition_candidate = yes"
 INTEGRATION = f"{COUNTRY}\nexists = yes\nhas_war = no\nis_subject_of = ROOT"
+HISTORICAL_UNIFIER = P + "historical_unifier = yes"
+triggers += block(P + "historical_unifier", f"{HISTORICAL}\nis_ai = yes\nis_subject = no\n" + any_of((
+    f"AND = {{ tag = AFR OR = {{ {completed('afr_congress')} {completed('afr_campaign')} }} }}",
+    f"AND = {{ tag = X06 {completed('x06_republic')} }}",
+)))
+LOYAL_GENERAL = f"{DIPLOMATIC}\n{NEUTRAL}\n{LOCAL_GENERAL}\n{completed('agreement')}"
+LOYAL_OFFER = f"{loyal_centre}\nhas_war = no\n{completed('afr_loyal_protocol')}"
+
+
+def has_union_goal(target):
+    return f"has_wargoal_against = {{ target = {target} type = {P}union_goal }}"
+
+
 decisions += decision("offer_union", "Предложить объединение",
     "Посланники несут соседнему правительству договор о совместном будущем и просят ответа до того, как замолчат переговоры.",
     50, DIP_STANCE, send_proposal(3),
-    "factor = 3 modifier = { factor = 0 NOT = { strength_ratio = { tag = FROM ratio > 1.2 } } }",
+    "factor = 3 modifier = { factor = 0 NOT = { strength_ratio = { tag = FROM ratio > 1.2 } } }\n"
+    + block("modifier", f"factor = 8\n{HISTORICAL_UNIFIER}"),
     target=f"{DIPLOMATIC}\n{PAIR_FREE}")
 decisions += decision("offer_submission", "Предложить подчинение",
     "Посланники отправляются в соседнюю столицу с условиями, на которых генерал готов признать её власть.",
     0, f"{DIP_STANCE}\n{NEUTRAL}", send_proposal(4), "factor = 8",
     target=f"{RECOGNITION}\n{PAIR_FREE}", visible=completed("agreement"))
+decisions += decision("invite_loyal_general", "Предложить генералу подчиниться центру",
+    "Бэйчжао отправляет договор генералу, который объявил, что готов признать центральную власть.",
+    25, LOYAL_OFFER, send_proposal(6), "factor = 35",
+    target=f"{LOYAL_GENERAL}\n{PAIR_FREE}", visible=f"tag = AFR\n{completed('afr_loyal_protocol')}")
 integration_wait = any_of(
     f"AND = {{ ROOT = {{ tag = {tag} }} has_country_flag = {{ flag = {SUBJECTION}_{tag} days > 179 }} }}"
     for tag in KYT)
 decisions += decision("offer_integration", "Переговоры с подконтрольной областью",
     "Представители зависимой области обсуждают с центром условия полного объединения.",
-    50, DIP_STANCE, send_proposal(5), "factor = 8",
+    50, DIP_STANCE, send_proposal(5), "factor = 8\n" + block("modifier", f"factor = 8\n{HISTORICAL_UNIFIER}"),
     target=f"{INTEGRATION}\n{integration_wait}\n{PAIR_FREE}")
 
-WAR_STATE = f"{REGION_STATE}\nis_core_of = PREV\nis_controlled_by = PREV"
+def same_campaign_faction(other):
+    return block("AND", f"is_in_faction = yes\nis_in_faction_with = {other}")
+
+
+CAMPAIGN_COOLDOWN = P + "historical_campaign_cooldown"
+WAR_STATE = f"{REGION_STATE}\nis_core_of = PREV\nis_owned_by = PREV\nis_controlled_by = PREV"
+OPENING_BORDERS = {
+    ("AFR", "X05"): ((243, 253), (243, 330), (243, 339), (440, 253)),
+    ("AFR", "X08"): ((440, 452),),
+    ("X06", "X02"): ((312, 421),),
+    ("X06", "X08"): ((312, 307),),
+}
+for attacker in ("AFR", "X06"):
+    treaties = block("NOR", f"has_truce_with = {attacker}\nhas_non_aggression_pact_with = {attacker}")
+    campaign_target = (f"{INDEPENDENT}\nhas_war = no\n" + block("NOT", same_campaign_faction(attacker))
+                       + any_of(("date > 1937.9.1", treaties)))
+    triggers += block(P + "campaign_target_" + attacker.lower(), campaign_target)
+
+
+def campaign_border(attacker, target):
+    borders = [block(target, f"is_neighbor_of = {attacker}\n" + block("any_owned_state", REGION_STATE))]
+    for own_state, target_state in OPENING_BORDERS.get((attacker, target), ()):
+        borders.append(block("AND", block(str(own_state), f"is_owned_by = {attacker}")
+                             + block(str(target_state), f"is_owned_by = {target}")))
+    return any_of(borders) if len(borders) > 1 else borders[0]
+
+
+def campaign_log(tag, message):
+    return ('if = { limit = { has_global_flag = ktits_debug } '
+            f'log = "KTITS:WAR:{tag}:{message}" }}\n')
+
+
+def historical_declaration(attacker, target):
+    end_truce = condition_effect(f"has_truce_with = {target}",
+        campaign_log(attacker, f"UNION_TRUCE_ENDED target={target}")
+        + block("set_truce", f"target = {target}\ndays = 0"))
+    end_pact = condition_effect(f"has_non_aggression_pact_with = {target}",
+        campaign_log(attacker, f"UNION_PACT_ENDED target={target}")
+        + block("diplomatic_relation", f"country = {target}\nrelation = non_aggression_pact\nactive = no")
+        + block(target, block("diplomatic_relation", f"country = {attacker}\nrelation = non_aggression_pact\nactive = no")))
+    declare = block("declare_war_on", f"target = {target}\ntype = {P}union_goal")
+    success = condition_effect(f"has_war_with = {target}",
+        f"set_country_flag = {{ flag = {CAMPAIGN_COOLDOWN} value = 1 days = 120 }}\n")
+    return (block("if", block("limit", "date > 1937.9.1") + end_truce + end_pact)
+            + campaign_log(attacker, f"UNION_CAMPAIGN target={target}") + declare + success)
+
+
+def historical_campaign(tag, rival_tag, early_focuses, extra=""):
+    timing = "date > 1937.1.1\n" + any_of((
+        "is_historical_focus_on = no", "date > 1937.9.1",
+        *(completed(key) for key in early_focuses),
+    ))
+    target_check = f"{P}campaign_target_{tag.lower()} = yes"
+    candidates = (rival_tag, *(other for other in KYT if other not in {tag, rival_tag}))
+    declarations = []
+    for candidate in candidates:
+        eligibility = block(candidate, target_check) + campaign_border(tag, candidate)
+        effect = condition_effect(eligibility, historical_declaration(tag, candidate))
+        declarations.append(effect if not declarations else effect.replace("if =", "else_if =", 1))
+    marker = P + "campaign_no_target_logged"
+    diagnostics = ""
+    for attacker, target in OPENING_BORDERS:
+        if attacker != tag:
+            continue
+        blockers = {
+            "absent": block(target, "exists = no"),
+            "subject": block(target, "is_subject = yes"),
+            "at_war": block(target, "has_war = yes"),
+            "same_faction": block(target, same_campaign_faction(tag)),
+            "truce": block(target, f"has_truce_with = {tag}"),
+            "non_aggression": block(target, f"has_non_aggression_pact_with = {tag}"),
+            "border": block("NOT", campaign_border(tag, target)),
+        }
+        for reason, trigger in blockers.items():
+            diagnostics += condition_effect(trigger, campaign_log(tag, f"UNION_TARGET_BLOCKED target={target} reason={reason}"))
+    no_target = condition_effect(f"has_global_flag = ktits_debug\nNOT = {{ has_country_flag = {marker} }}",
+        campaign_log(tag, "UNION_CAMPAIGN_NO_TARGET") + diagnostics
+        + f"set_country_flag = {{ flag = {marker} value = 1 days = 30 }}\n")
+    return condition_effect(f"tag = {tag}\n{extra}{timing}", "".join(declarations) + block("else", no_target))
+
+
+historical_campaigns = historical_campaign("AFR", "X06", ("afr_congress", "afr_campaign"))
+historical_campaigns += historical_campaign(
+    "X06", "AFR", ("x06_republic",),
+    "has_government = communism\n"
+    "NOT = { has_game_rule = { rule = ktits_x06_paths option = INDEPENDENT_REPUBLIC } }\n")
+campaign_ready = f"is_ai = yes\n{INDEPENDENT}\nhas_war = no\nNOT = {{ has_country_flag = {CAMPAIGN_COOLDOWN} }}"
+effects += block(P + "campaign_tick", condition_effect(campaign_ready, historical_campaigns))
+on_actions += block("on_weekly", block("effect", weekly_authority)) + "}\n"
+
 war_visibility = any_of((completed("land"), "AND = { " + completed("afr_opposition") + " FROM = { tag = X06 } }"))
+has_other_union_goal = block("any_other_country", f"{COUNTRY}\n" + block("ROOT", has_union_goal("PREV")))
+historic_war = (f"{HISTORICAL_UNIFIER}\nis_neighbor_of = FROM\n"
+                "strength_ratio = { tag = FROM ratio > 1.15 }\n"
+                + block("NOT", has_other_union_goal))
+war_ai = "factor = 2\n" + block("modifier", f"factor = 12\n{historic_war}")
+war_ai += block("modifier", "factor = 0\n" + any_of(("has_war = yes", block("NOR",
+    block("AND", historic_war) + block("AND", f"NOT = {{ {HISTORICAL_UNIFIER} }}\n"
+                                       "strength_ratio = { tag = FROM ratio > 1.5 }")))))
 decisions += decision("prepare_war", "Подготовить объединительную войну",
     "В штабе разложили карты бывших областей и составили план возвращения земель под одну власть.",
     75, INDEPENDENT + "\n" + rival("FROM"), wargoal(P + "union_goal", "FROM"),
-    "factor = 2 modifier = { factor = 0 OR = { has_war = yes NOT = { strength_ratio = { tag = FROM ratio > 1.5 } } } }",
+    war_ai,
     target=f"{COUNTRY}\n{rival('ROOT')}\n{block('any_owned_state', WAR_STATE)}",
     visible=war_visibility)
 decisions += decision("finish_union", "Завершить объединение",
     "На карте больше нет границ между областями: правительство объявляет страну восстановленной.",
-    50, DIRECT, "\n".join(f"add_state_core = {sid}" for sid in STATES) + f"\nset_country_flag = {UNITED}",
+    50, DIRECT, "\n".join(f"add_state_core = {sid}" for sid in STATES) + f"\nset_country_flag = {UNITED}\n"
+    + condition_effect(f"has_idea = {UNION_MORALE}", f"remove_ideas = {UNION_MORALE}"),
     "factor = 60", visible=f"NOT = {{ has_country_flag = {UNITED} }}\n{DIRECT}")
 
 
@@ -483,7 +726,29 @@ events += diplomacy_event(5, "Последняя граница",
     "Центр предлагает присоединить нашу область напрямую. Местные власти обсуждают, готовы ли они передать ему управление.",
     "Согласиться", "Сохранить нынешний статус",
     f"{COUNTRY}\nis_subject_of = FROM\nhas_war = no\nFROM = {{ {DIPLOMATIC} }}",
-    "FROM = { annex_country = { target = ROOT transfer_troops = yes } }", "factor = 70", "factor = 30")
+    "FROM = { annex_country = { target = ROOT transfer_troops = yes } }",
+    "factor = 70 modifier = { factor = 2 FROM = { ktits_kytai_historical_unifier = yes } }", "factor = 30")
+events += diplomacy_event(6, "Договор с Бэйчжао",
+    "Посланник из Бэйчжао привёз соглашение. Генерал сохранит пост и управление областью, а внешняя политика перейдёт к центру.",
+    "Подписать и признать власть центра", "Отказаться от договора",
+    LOYAL_GENERAL + "\n" + block("FROM", LOYAL_OFFER),
+    f"FROM = {{ puppet = ROOT }}\nset_country_flag = {RECOGNIZED}_AFR", "factor = 90", "factor = 10")
+
+
+strategies = ""
+for target in KYT:
+    can_attack = ("is_subject = no\n" + block("NOR", "\n".join(f"{key} = {target}" for key in
+                  ("is_in_faction_with", "has_truce_with", "has_non_aggression_pact_with"))))
+    peace_and_goal = (f"has_war = no\nis_neighbor_of = {target}\n{has_union_goal(target)}\n"
+                      f"strength_ratio = {{ tag = {target} ratio > 1.15 }}")
+    fighting = f"has_war_with_wargoal_against = {{ target = {target} type = {P}union_goal }}"
+    enable = (f"{HISTORICAL_UNIFIER}\nNOT = {{ tag = {target} }}\n{can_attack}"
+              + block(target, INDEPENDENT) + any_of((block("AND", peace_and_goal), fighting)))
+    body = block("enable", enable) + "abort_when_not_enabled = yes\n"
+    for kind, value in (("prepare_for_war", 150), ("declare_war", 200), ("conquer", 200)):
+        body += block("ai_strategy", f"type = {kind}\nid = {target}\nvalue = {value}")
+    strategies += block(P + "historical_union_" + target.lower(), body)
+write("common/ai_strategy/ktits_kytai_unity.txt", strategies)
 
 
 goals = ""
@@ -509,4 +774,4 @@ write_ai_rules()
 for lang in ("russian", "english"):
     entries = ru if lang == "russian" else [(key, L.translit(value)) for key, value in ru]
     L.write_yml(str(mod / f"localisation/{lang}/ktits_kytai_unity_l_{lang}.yml"), lang, entries)
-print(f"Kytai unity: {len(FOCUS_TEXT)} focuses, 7 decisions, 5 events and 2 limited wargoals")
+print(f"Kytai unity: {len(FOCUS_TEXT) + len(AFR_DEVELOPMENT)} focuses, 8 decisions, 6 events and 2 limited wargoals")

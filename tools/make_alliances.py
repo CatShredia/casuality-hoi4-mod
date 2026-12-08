@@ -239,7 +239,10 @@ def build(M, lore2tag):
     for g in GROUPS:
         ef += (f"\tif = {{\n\t\tlimit = {{ any_other_country = {{ has_subject = ROOT has_government = {g} }} }}\n"
                f"\t\tadd_popularity = {{ ideology = {g} popularity = 0.4 }}\n\t\tset_politics = {{ ruling_party = {g} }}\n\t}}\n")
-    ef += "\tadd_stability = -0.10\n\tif = {\n\t\tlimit = { has_focus_tree = generic_focus }\n"
+    ef += ("\tadd_stability = -0.10\n\tif = {\n\t\tlimit = { OR = {\n"
+           "\t\t\thas_focus_tree = generic_focus\n\t\t\thas_focus_tree = ktits_afr_focus\n"
+           "\t\t\thas_focus_tree = ktits_x06_focus\n"
+           "\t\t} }\n")
     for s in pol_sp:
         ef += f"\t\tif = {{ limit = {{ has_idea = {s} }} remove_ideas = {s} }}\n"
     ef += "\t\tuncomplete_national_focus = {\n\t\t\tfocus = ktits_pol_root\n\t\t\tuncomplete_children = yes\n\t\t}\n\t}\n}\n"

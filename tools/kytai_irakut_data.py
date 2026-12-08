@@ -13,6 +13,12 @@ KYT = {
     "X09": ("Фэнхай", "Чжоу Хэ-Пин", [15, 123, 403, 420, 427]),
 }
 
+# Recruitment centers and existing garrisons chosen for the two unification armies.
+KYTAI_RESERVES = {
+    "AFR": ("Бэйчжао", (2570, 4488, 3057), (23, 1608, 4491)),
+    "X06": ("Чжаочэна", (3436, 1402), (3437, 664, 4232)),
+}
+
 from musi_enclave_data import MUSI_ENCLAVES
 
 # Existing one-province states in the two Brittan subjects, and the new Musi cuts.

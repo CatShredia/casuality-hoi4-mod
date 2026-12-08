@@ -14,6 +14,12 @@ import lore_data as L
 import invented_lore as INV
 import kytai_irakut_data as KID
 from musi_enclave_data import CUTS
+from make_country_focus_trees import BASE_ROOTS, COUNTRY_ROOTS, KYT_ROOTS, REGIONAL_ROOT, original_focus_view
+from brittan_focus_layout import CONTINUOUS_Y as BRITTAN_CONTINUOUS_Y
+from fix_vanilla_leftovers import parse as parse_air_history
+from make_starting_air import airfield
+from make_naval_ai import LANDING_TASKFORCE, WAR_AI_DEFINES
+from make_major_forces import ARMOR, MAJOR_LORE, MOUNTAIN, SHIP_CLASSES
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -155,6 +161,102 @@ for tag in KID.KYT:
             if int(location) not in own_provs:
                 bad_units.append((unit_file.name, int(location)))
 check(not bad_units, 'Kytai: starting unit locations belong to their countries', f'Kytai: units outside owned territory: {bad_units[:10]}')
+for reserve_tag, (reserve_city, reserve_infantry, reserve_militia) in KID.KYTAI_RESERVES.items():
+    expected_reserve_locations = list(reserve_infantry + reserve_militia)
+    for oob_suffix in ('', '_nsb'):
+        reserve_oob = (M / f'history/units/{reserve_tag}_1936{oob_suffix}.txt').read_text(encoding='utf-8-sig')
+        reserve_locations = re.findall(rf'name = "\d+-я дивизия резерва {reserve_city}"\s+location = (\d+)', reserve_oob)
+        check(list(map(int, reserve_locations)) == expected_reserve_locations,
+              f'Kytai: {reserve_tag}{oob_suffix} has {len(expected_reserve_locations)} correctly deployed reserve divisions',
+              f'Kytai: {reserve_tag}{oob_suffix} reserve divisions missing, duplicated or misplaced')
+air_errors = []
+for tag in sorted({state["owner"] for state in states.values() if state["owner"]}):
+    history = next((M / "history/countries").glob(f"{tag} - *.txt"), None)
+    if history is None:
+        air_errors.append((tag, "country history missing"))
+        continue
+    content = history.read_text(encoding="utf-8-sig")
+    air_settings = content.partition("# BEGIN KTITS STARTING AIR")[2].partition("# END KTITS STARTING AIR")[0]
+    if not any(key == "else" and parent == "if" for key, _, _, _, parent, _ in parse_air_history(air_settings)):
+        air_errors.append((tag, "legacy air OOB must use a nested history else"))
+    sizes = []
+    for version, aircraft in (("legacy", "fighter_equipment_0"), ("bba", "small_plane_airframe_0")):
+        name = f"{tag}_ktits_air_{version}"
+        oob_path = M / f"history/units/{name}.txt"
+        oob = oob_path.read_text(encoding="utf-8-sig") if oob_path.is_file() else ""
+        location = re.search(r"(?m)^\s*(\d+)\s*=\s*\{", oob)
+        amount = re.search(r"\bamount\s*=\s*(\d+)", oob)
+        site = states.get(int(location[1])) if location else None
+        if (f'set_air_oob = "{name}"' not in air_settings or not amount or aircraft not in oob
+                or not site or site["owner"] != tag
+                or airfield(Path(site["file"]).read_text(encoding="utf-8-sig")) < 1):
+            air_errors.append((tag, version))
+        else:
+            sizes.append(int(amount[1]))
+    if len(sizes) == 2 and (sizes[0] != sizes[1] or sizes[0] <= 0):
+        air_errors.append((tag, "inconsistent wing size between DLC setups"))
+check(not air_errors, "starting air: both DLC variants use an owned, built airfield for each active country",
+      f"starting air: invalid air wings {air_errors[:12]}")
+
+# ---- wartime AI ----
+major_land_issues = []
+major_naval_issues = []
+for major_tag, major_lore in info["tag2lore"].items():
+    if major_lore not in MAJOR_LORE:
+        continue
+    major_history_path, = (M / "history/countries").glob(f"{major_tag} - *.txt")
+    major_history = major_history_path.read_text(encoding="utf-8-sig")
+    for stem in set(re.findall(r'\b(?:set_oob|oob)\s*=\s*"([^"]+)"', major_history)):
+        land = (M / "history/units" / (stem + ".txt")).read_text(encoding="utf-8-sig")
+        if not all(token in land for token in (f'division_template = "{ARMOR}"',
+                                               f'division_template = "{MOUNTAIN}"', "light_armor = {")):
+            major_land_issues.append(stem)
+    if not all(token in major_history for token in ("gwtank = 1", "gwtank_chassis = 1", "tech_mountaineers = 1")):
+        major_land_issues.append(major_tag)
+    for stem in set(re.findall(r'\bset_naval_oob\s*=\s*"([^"]+)"', major_history)):
+        naval = (M / "history/units" / (stem + ".txt")).read_text(encoding="utf-8-sig")
+        roles = set(re.findall(r"\bdefinition\s*=\s*(\w+)", naval))
+        if roles and not {"destroyer", *SHIP_CLASSES}.issubset(roles):
+            major_naval_issues.append(stem)
+check(not major_land_issues, "Major powers: deployed armour and special forces in both land OOBs",
+      f"Major powers: specialization missing in {major_land_issues}")
+check(not major_naval_issues, "Major powers: mixed fleets in both naval OOBs",
+      f"Major powers: classes missing in {major_naval_issues}")
+
+def read_ai_file(relative):
+    path = M / relative
+    return path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+
+wartime_strategy = read_ai_file("common/ai_strategy/ktits_naval_ai.txt").partition("# Wartime home-water")[0]
+check(all(token in wartime_strategy for token in (
+    "ktits_wartime_landings", "is_ai = yes", "has_war = yes", "has_navy_size",
+    "any_enemy_country", "abort_when_not_enabled = yes", "type = naval_invasion_focus",
+    "type = naval_invasion_dominance_weight", "country_trigger = { has_war_with = FROM }",
+)) and wartime_strategy.count("naval_base > 0") == 2,
+      "wartime AI: invasion priority requires an active war, fleet and friendly/enemy ports",
+      "wartime AI: missing one or more invasion gates or strategies")
+wartime_fronts = wartime_strategy.partition("ktits_wartime_front_priority = {")[2]
+check(wartime_fronts.count("type = front_unit_request") == 2
+      and all(token in wartime_fronts for token in (
+          "has_war = yes", "abort_when_not_enabled = yes", "country_trigger = { has_war_with = FROM }",
+          "is_neighbor_of = FROM", "NOT = { has_war_with = FROM }",
+          "NOT = { has_wargoal_against = FROM }", "value = 70", "value = -60",
+      )),
+      "wartime AI: more units requested against current enemies, fewer on quiet borders",
+      "wartime AI: current enemy or neutral border prioritization missing")
+taskforces = read_ai_file("common/ai_navy/taskforce/generic_taskforce_templates.txt")
+fleets = read_ai_file("common/ai_navy/fleet/generic_fleet_templates.txt")
+support_template = taskforces.partition(f"{LANDING_TASKFORCE} = {{")[2]
+check("mission = { naval_invasion_support }" in support_template
+      and "destroyer = { amount = 2 }" in support_template
+      and f"optional_taskforces = {{\n\t\t{LANDING_TASKFORCE} = 1" in fleets,
+      "wartime AI: dominance fleet can add a two-destroyer invasion support group",
+      "wartime AI: missing invasion support group in the generic fleet")
+wartime_defines = read_ai_file("common/defines/zz_ktits_wartime_ai.lua")
+check(all(f"NDefines.NAI.{key} = {value}" in wartime_defines.splitlines()
+          for key, value in WAR_AI_DEFINES.items()),
+      "wartime AI: attack and invasion thresholds and smaller area-defense reserves",
+      "wartime AI: missing attack, invasion or area-defense tuning")
 
 # ---- localisation ----
 def load_loc(path):
@@ -337,7 +439,7 @@ check(not bad_idx, "rivers.bmp: only palette indices 0-11 used for rivers", f"ri
 FOC_IDS = ["ktits_cas_culture", "ktits_cas_schools", "ktits_cas_drain", "ktits_cas_ministry", "ktits_cas_anticas", "ktits_cas_service",
            "ktits_cas_rest", "ktits_cas_resorts", "ktits_cas_houses", "ktits_cas_embassy", "ktits_cas_wing"]
 gen_p = M / "common/national_focus/generic.txt"
-gen = gen_p.read_text(encoding="utf-8-sig") if gen_p.exists() else ""
+gen = original_focus_view(gen_p.read_text(encoding="utf-8-sig"), gen_p.parent) if gen_p.exists() else ""
 fl_ru, fl_en = load_loc(M / "localisation/russian/ktits_focuses_l_russian.yml"), load_loc(M / "localisation/english/ktits_focuses_l_english.yml")
 foc_def = re.findall(r"(?m)^\tfocus = \{\r?\n\t\tid = (ktits_cas_\w+)", gen)
 check(sorted(foc_def) == sorted(FOC_IDS) and gen.count("{") == gen.count("}") and gen.count("KTITS_CASUALITY_BRANCH_BEGIN") == 1,
@@ -418,7 +520,7 @@ cat_ids_all = [k for f_ in sorted((M / "common/decisions/categories").glob("ktit
 ev_txt_all = "".join(f_.read_text(encoding="utf-8") for f_ in sorted((M / "events").glob("ktits_*.txt")))
 ev_ids_all = re.findall(r"(?m)^	id = ([\w.]+)\r?\n(?!	hidden = yes)", ev_txt_all)  # hidden events have no text
 ev_opts_all = re.findall(r"(?m)^		option|^		name = ([\w.]+)", ev_txt_all)
-foc_ids_all = re.findall(r"(?m)^		id = (ktits_\w+)", (M / "common/national_focus/generic.txt").read_text(encoding="utf-8-sig"))
+foc_ids_all = re.findall(r"(?m)^		id = (ktits_\w+)", gen)
 META = PLACEHOLDERS + ("Бонус", "бонус", "Модификатор", "модификатор", "Описание", "desc")
 lore_pairs = [(k, k + "_desc") for k in dec_ids_all + cat_ids_all + foc_ids_all] + [(k, k + ".d") for k in ev_ids_all]
 bad_l = [d_ for _, d_ in lore_pairs if not all_ru.get(d_, "").strip() or not all_en.get(d_, "").strip() or len(all_ru.get(d_, "")) < 30 or any(m_ in all_ru[d_] for m_ in META)]
@@ -591,7 +693,7 @@ for d_ in (VAN, M):
             trees_left.append(f_.name)
 check(not trees_left, "vanilla leftovers: every vanilla focus tree is an empty override (no vanilla tree for any tag)", f"vanilla leftovers: vanilla focus trees still active: {sorted(set(trees_left))[:6]}")
 gen_t = rdv(M / "common/national_focus/generic.txt")
-check(len(re.findall(r"(?m)^\s*focus_tree\s*=", gen_t)) == 1, "vanilla leftovers: generic.txt holds exactly one focus tree (the one all our countries get)", "vanilla leftovers: generic.txt does not hold exactly one focus tree")
+check(len(re.findall(r"(?m)^\s*focus_tree\s*=", gen_t)) == 1, "vanilla leftovers: generic.txt holds exactly one default tree", "vanilla leftovers: generic.txt does not hold exactly one focus tree")
 # 2. loaded scripts (mod + vanilla files that the mod neither overrides nor replaces): no reference to a decision/event/template that does not exist
 REPL_ = tuple(x.rstrip("/") + "/" for x in re.findall(r'(?m)^replace_path\s*=\s*"([^"]+)"', rdv(M / "descriptor.mod")))
 loaded_ = {}
@@ -843,7 +945,7 @@ check(b_sg.count("ktits_ally_view") == 20 and re.search(r"ktits_alliance_categor
 course_dec = a_dc.split("ktits_ally_course = {")[1].split("ktits_ally_drills")[0] if "ktits_ally_course = {" in a_dc else ""
 check("ktits_ally_course_needed = yes" in course_dec and "ktits_is_kazualia" in course_dec and "has_focus_tree = generic_focus" in a_ef and "uncomplete_national_focus" in a_ef and "uncomplete_children = yes" in a_ef
       and "focus = ktits_pol_root" in a_ef and "popularity = 0.4" in a_ef and "add_stability = -0.10" in a_ef and "days = 90" in course_dec, "alliances: puppet course decision (own puppet, overlord's ideology, not Kazualia, 90 days, +40 % popularity, stability -10 %, resets the politics branch of the generic tree)", "alliances: puppet course change wrong")
-foc_gen = (M / "common/national_focus/generic.txt").read_text(encoding="utf-8-sig")
+foc_gen = gen
 check("ktits_ai_ally_locked = {" in a_tr and foc_gen.count("ktits_ai_ally_locked = yes") >= 1 + 10 + 14, f"alliances: AI weight 0 in the politics branch for other ideology groups and for the change focus while in an alliance with an independent member ({foc_gen.count('ktits_ai_ally_locked = yes')} places)", "alliances: AI lock missing in the generic focus tree")
 
 # ---- spirit icons (make_icons.py) ----
@@ -1170,7 +1272,7 @@ _sx = [int(x) for x in re.findall(r"(?m)^		x = (\d+)$", _sf)]
 _sids = re.findall(r"(?m)^		id = (ktits_sov_\w+)$", _sf)
 _sev = (M / "events/ktits_soviet_events.txt").read_text(encoding="utf-8-sig")
 check(len(_sids) == 116 and len(set(_sids)) == 116 and all(f"focus = {i_}" in _sf or True for i_ in _sids[:1]) and all(f"ktits_soviet.{i_}" in _sev for i_ in (1, 60, 61, 62)) and "transfer_state = 315" in _sev and "transfer_state = 407" in _sev and "ktits_mak_paths" in (M / "common/game_rules/ktits_mak_paths_rules.txt").read_text(encoding="utf-8-sig"), f"soviet: {len(_sids)} focuses, Magnolia/Khangar ultimatums, game rule ktits_mak_paths", f"soviet: expected 116 unique focuses or the Magnolia/Khangar ultimatum chain is missing")
-_gz = (M / "common/national_focus/generic.txt").read_text(encoding="utf-8-sig", errors="ignore")
+_gz = gen
 check("KTITS_ZONE_BRANCH_BEGIN" in _gz and "id = ktits_zone_stay" in _gz and "econ_bloc" in _gz and not (M / "common/national_focus/ktits_soviet_zone.txt").exists() and "GetKtitsZoneDesc" in (M / "common/scripted_localisation/ktits_soviet_loc.txt").read_text(encoding="utf-8"), "soviet: the zone branch is in the standard tree (republics keep standard focuses), staying needs a puppet or the Economic Bloc", "soviet: zone branch missing in generic.txt")
 _gs = (M / "common/characters/SCU.txt").read_text(encoding="utf-8-sig", errors="ignore") + (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _hs = "".join(f_.read_text(encoding="utf-8-sig", errors="ignore") for f_ in list((M / "history/countries").glob("SCU - *.txt")) + list((M / "history/countries").glob("MAK - *.txt")))
@@ -1180,15 +1282,16 @@ check("basic_train" not in _scut.split("set_technology")[1].split("}")[0] and "i
 _gl = (M / "localisation/russian/ktits_guide_l_russian.yml").read_text(encoding="utf-8-sig")
 _gg = (M / "common/scripted_guis/ktits_guide.txt").read_text(encoding="utf-8")
 guide_windows = (M / "interface/ktits_guide.gui").read_text(encoding="utf-8")
-guide_pages = {(section, int(page)) for section, page in re.findall(r"(?m)^ ktits_guide_([gkma])_(\d+):0 ", _gl)}
-expected_guides = {(section, page) for section, count in (("g", 9), ("k", 18), ("m", 5), ("a", 5))
+guide_pages = {(section, int(page)) for section, page in re.findall(r"(?m)^ ktits_guide_([gkmaq])_(\d+):0 ", _gl)}
+expected_guides = {(section, page) for section, count in (("g", 9), ("k", 18), ("m", 5), ("a", 5), ("q", 4))
                    for page in range(1, count + 1)}
 check(guide_pages == expected_guides and "parent_window_token = politics_tab" in _gg
       and _gg.count("_ui = {") == len(guide_pages) + 1
       and all(f"ktits_guide_pg_{section}{page}_window" in guide_windows for section, page in guide_pages)
       and "_secm_visible = { original_tag = MLN }" in _gg
-      and "_seca_visible = { original_tag = AME }" in _gg,
-      "guides: 37 pages and country tabs for Kazualia, Irrakia and Irakikkistan",
+      and "_seca_visible = { original_tag = AME }" in _gg
+      and "_secq_visible = { original_tag = AFR }" in _gg,
+      "guides: 41 pages with dedicated country tabs including Kytai",
       "guides: files, pages or country tab conditions missing")
 _sp = (M / "interface/ktits_soviet_pictures.gfx").read_text(encoding="utf-8") if (M / "interface/ktits_soviet_pictures.gfx").exists() else ""
 _sfoc = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-sig", errors="ignore")
@@ -1202,10 +1305,70 @@ check("ktits_sov_collapse = {" in _sm and all(f"ktits_sov_release_{t_} = {{" in 
 
 ky_unity_tree = _gz.partition("# KTITS_KYTAI_UNITY_BEGIN")[2].partition("# KTITS_KYTAI_UNITY_END")[0]
 ky_unity_ids = re.findall(r"\bid\s*=\s*(ktits_kytai_\w+)", ky_unity_tree)
-check(len(ky_unity_ids) == len(set(ky_unity_ids)) == 42
-      and all(f"id = ktits_kytai.{i}" in unity_events for i in range(1, 6)),
-      "Kytai: 42 unity focuses in the standard tree and five events",
+check(len(ky_unity_ids) == len(set(ky_unity_ids)) == 65
+      and all(f"id = ktits_kytai.{i}" in unity_events for i in range(1, 7)),
+      "Kytai: 65 unity and AFR development focuses and six events",
       "Kytai: missing or repeated unity focuses or events")
+union_morale_foci = {
+    re.search(r"\bid\s*=\s*(\w+)", ky_unity_tree[start:end])[1]
+    for key, start, _, end, _, depth in FV.parse(ky_unity_tree)
+    if key == "focus" and depth == 0 and "add_ideas = ktits_kytai_union_morale" in ky_unity_tree[start:end]
+}
+check(union_morale_foci == {"ktits_kytai_afr_congress", "ktits_kytai_afr_campaign", "ktits_kytai_x06_republic"}
+      and "army_core_attack_factor = 0.15" in _kz("common/ideas/ktits_kytai_union_morale.txt")
+      and "ktits_kytai_update_union_morale = yes" in unity_actions
+      and "remove_ideas = ktits_kytai_union_morale" in _kz("common/decisions/ktits_kytai_unity.txt"),
+      "Kytai: three unity paths grant own-core attack until reunification",
+      "Kytai: unification attack reward, save migration or removal missing")
+general_focus = next((gen[start:end] for key, start, _, end, _, depth in FV.parse(gen)
+                      if key == "focus" and depth == 1
+                      and re.search(r"\bid\s*=\s*ktits_kytai_neutral\b", gen[start:end])), "")
+check(general_focus.count("NOT = { original_tag = AFR }") == 2,
+      "Kytai: AFR can neither see nor start the local generals' course",
+      "Kytai: General's Course needs both visibility and availability restrictions for AFR")
+economy_tree = _gz.partition("# KTITS_KYTAI_ECONOMY_BEGIN")[2].partition("# KTITS_KYTAI_ECONOMY_END")[0]
+economy_effects = _kz("common/scripted_effects/ktits_kytai_economy.txt")
+economy_ideas = _kz("common/ideas/ktits_kytai_economy.txt")
+check(all(f"custom_effect_tooltip = {focus_id}_tt" in economy_tree for focus_id in economy_ids)
+      and all(f"ktits_kytai_economy_record_{stage} = yes" in economy_tree
+              and f"ktits_kytai_economy_record_{stage} = {{" in economy_effects
+              for stage in ("survey", "roads", "supply", "factories"))
+      and re.search(r"ktits_kytai_econ_surveyed\s*=\s*\{[^\n]*production_speed_buildings_factor\s*=\s*-0\.08",
+                    economy_ideas),
+      "Kytai: economic focus tooltips, immediate milestones and a surveyed industry spirit",
+      "Kytai: incomplete economy effects, milestone registration or reward tooltips")
+campaign_triggers = _kz("common/scripted_triggers/ktits_kytai_unity.txt")
+campaign_effects = _kz("common/scripted_effects/ktits_kytai_unity.txt").partition("ktits_kytai_campaign_tick = {")[2]
+campaign_targets = {tag: campaign_triggers.partition(f"ktits_kytai_campaign_target_{tag.lower()} = {{")[2].split("\n}", 1)[0]
+                    for tag in ("AFR", "X06")}
+check([key for key, _, _, _, _, depth in FV.parse(unity_actions) if depth == 0] == ["on_actions"]
+      and unity_actions.count("on_weekly = {") == 1
+      and "ktits_kytai_campaign_tick = yes" in unity_actions
+      and campaign_effects.count("date > 1937.1.1") == 2
+      and all(line in campaign_effects for line in ("date > 1937.9.1", "is_historical_focus_on = no",
+                                            "tag = AFR", "tag = X06", "UNION_CAMPAIGN target=",
+                                            "UNION_CAMPAIGN_NO_TARGET", "declare_war_on = {",
+                                            "UNION_TRUCE_ENDED", "UNION_PACT_ENDED",
+                                            "is_neighbor_of = AFR", "is_neighbor_of = X06",
+                                            "value = 1 days = 120",
+                                            "target = X08", "type = ktits_kytai_union_goal"))
+      and all(all(f"{token} = {tag}" in target for token in ("has_truce_with",
+                                                             "has_non_aggression_pact_with"))
+              and "strength_ratio" not in target for tag, target in campaign_targets.items()),
+      "Kytai: declarations in both modes from 1937 with regional eligibility",
+      "Kytai: campaign declarations or target conditions missing")
+afr_postwar = []
+for key, start, _, end, _, depth in FV.parse(gen):
+    if key != "focus" or depth != 1:
+        continue
+    body = gen[start:end]
+    if re.search(r"\ballow_branch\s*=\s*\{\s*tag\s*=\s*AFR\s*\}", body) and "ktits_kytai_united" in body:
+        afr_postwar.append(body)
+check(len(afr_postwar) == 21
+      and all("ktits_kytai_owns_and_controls_region = yes" in body for body in afr_postwar)
+      and "on_weekly = {" in unity_actions and "ktits_kytai_afr_authority_crisis" in unity_actions,
+      "Kytai: 21 AFR-only postwar focuses and recovery from the authority crisis",
+      "Kytai: missing AFR gate, regional-control requirement or crisis recovery")
 ky_rules_path = M / "common/game_rules/ktits_kytai_paths_rules.txt"
 ky_rules = ky_rules_path.read_text(encoding="utf-8-sig") if ky_rules_path.is_file() else ""
 check(all(f"{rule} = {{" in ky_rules and f"rule = {rule}" in ky_unity_tree
@@ -1223,9 +1386,33 @@ black_tag = next((tag for tag, lore in tag2lore.items() if lore == "BLK"), "")
 black_history = list((M / "history/countries").glob(f"{black_tag} - *.txt"))
 check(len(black_history) == 1
       and black_history[0].read_text(encoding="utf-8-sig").count("# KTITS_BLACK_BEGIN") == 1
-      and len(black_ids) == len(set(black_ids)) == 51,
-      "Black Republic: country history and 51 unique focuses",
+      and len(black_ids) == len(set(black_ids)) == 131,
+      "Black Republic: country history and 131 unique focuses",
       "Black Republic: missing country history or missing or duplicate focuses")
+black_focus_blocks = {}
+for block, start, _, end, _, depth in FV.parse(black_tree):
+    if block == "focus" and depth == 1:
+        body = black_tree[start:end]
+        fid = re.search(r"\bid\s*=\s*(ktits_black_f_\w+)", body)
+        if fid:
+            black_focus_blocks[fid[1]] = body
+black_coordinates = {
+    fid: tuple(map(int, re.search(r"\bx\s*=\s*(-?\d+)\s+y\s*=\s*(\d+)", body).groups()))
+    for fid, body in black_focus_blocks.items()
+}
+check(len(black_coordinates) == len(set(black_coordinates.values())) == len(black_ids)
+      and all(parent in black_coordinates and black_coordinates[parent][1] < black_coordinates[fid][1]
+              for fid, body in black_focus_blocks.items()
+              for parent in re.findall(r"prerequisite\s*=\s*\{\s*focus\s*=\s*(ktits_black_f_\w+)", body)),
+      "Black Republic: unique focus positions with all prerequisites above their dependents",
+      "Black Republic: conflicting focus positions or invalid prerequisite")
+check(all(f"has_government = {government}" in black_focus_blocks.get(f"ktits_black_f_{suffix}", "")
+          for suffix, government in (("closed_island", "theology"), ("occupation_staff", "fascism"),
+                                     ("british_ports", "democratic"), ("soviet_designs", "communism")))
+      and all("type = puppet_wargoal_focus" in black_focus_blocks.get(f"ktits_black_f_demand_{target}", "")
+              for target in ("irrakia", "irakikkistan", "musi")),
+      "Black Republic: four gated continuations and three Iracut war goals",
+      "Black Republic: missing political gate or Iracut war goal")
 check(all(name in black_decisions for name in (
     "ktits_black_british_musi", "ktits_black_british_irrakia",
     "ktits_black_british_irakikkistan", "ktits_black_soy_musi",
@@ -1236,12 +1423,15 @@ black_march = black_decisions.partition("ktits_black_second_march = {")[2].parti
 black_consolidation = black_tree.partition("id = ktits_black_f_blackshirts")[2].partition("id = ktits_black_f_sphere")[0]
 check("promote_character = { character = ktits_black_damir ideology = fascism_ideology }" in black_march
       and "set_politics = { ruling_party = fascism elections_allowed = no }" in black_march
+      and "set_popularities = { fascism = 100 }" in black_march
+      and "set_country_flag = ktits_black_settled" in black_march
       and "has_government = fascism" in black_consolidation
       and "country_event = { id = ktits_black.3 }" in black_consolidation,
       "Black Republic: second march puts Damir in power immediately and retains consolidation",
       "Black Republic: the second march or follow-up focus does not change power as intended")
 for language in ("russian", "english"):
     black_loc = load_loc(M / f"localisation/{language}/ktits_black_l_{language}.yml")
+    black_loc.update(load_loc(M / f"localisation/{language}/ktits_focus_expansions_l_{language}.yml"))
     check(bool(black_ids) and all(black_loc.get(f) and black_loc.get(f + "_desc") for f in black_ids),
           f"Black Republic: all focus names and descriptions in {language}",
           f"Black Republic: missing focus localisation in {language}")
@@ -1261,9 +1451,9 @@ check(len(irakut_focus_ids) == len(set(irakut_focus_ids)) and all(
     f"ktits_{tag}_{focus}" in irakut_focus_ids
     for tag in ("ame", "mln") for focus in ("status", "cooperate", "self_government", "underground", "uprising")
 ) and all(focus in irakut_focus_ids for focus in (
-    "ktits_powder_stop_offense", "ktits_powder_non_aggression", "ktits_irakut_declare_unification",
+    "ktits_powder_non_aggression", "ktits_irakut_declare_unification",
     "ktits_irakut_cooperation", "ktits_irakut_ask_alliance",
-)), "Irakut: both political trees and all five regional focuses",
+)), "Irakut: both political trees and all four regional focuses",
     "Irakut: local or regional focuses missing or duplicated")
 for language in ("russian", "english"):
     irakut_loc = {}
@@ -1307,6 +1497,77 @@ check(all(f"days_remove = {days}" in powder_scripts["decisions"] for days in (45
       and "ktits_powder_regional_goal = {" in powder_scripts["wargoals"],
       "Powder Keg: offense and defense preparations with limited regional justification",
       "Powder Keg: missing preparations or regional war goal")
+baku_exit = irakut_diplomacy.partition("id = ktits_powder_non_aggression")[2].partition("id = ktits_irakut_declare_unification")[0]
+check("allow_branch = { ktits_powder_baku_member = yes }" in baku_exit
+      and "ktits_powder_irakut_member" not in baku_exit
+      and "prerequisite =" not in baku_exit
+      and "ktits_powder_stop_offense" not in irakut_diplomacy,
+      "Powder Keg: only the direct non-aggression exit focus is present",
+      "Powder Keg: the direct exit is missing, gated by another focus, or exposed in Irakut")
+check("is_historical_focus_on = yes" in powder_scripts["on_actions"]
+      and "is_historical_focus_on = no" in powder_scripts["on_actions"]
+      and "date > 1937.5.1" in powder_scripts["on_actions"]
+      and "ktits_powder_baku_ai_campaign" in powder_scripts["on_actions"]
+      and re.search(r"declare_war_on\s*=\s*\{", powder_scripts["on_actions"]),
+      "Powder Keg: AI can prepare and start a regional war in both modes",
+      "Powder Keg: AI war wiring is missing")
+regional = _gz.partition("# BEGIN KTITS REGIONAL FOCUSES")[2].partition("# END KTITS REGIONAL FOCUSES")[0]
+regional_ids = re.findall(r"(?m)^\s*id\s*=\s*(ktits_regional_\w+)", regional)
+check(len(regional_ids) == len(set(regional_ids)) == 22
+      and all(sum(fid.startswith(f"ktits_regional_{name}_") for fid in regional_ids) == count
+              for name, count in (("dmk", 7), ("brt", 8), ("trv", 7))),
+      "regional focuses: three country branches with 22 distinct focuses",
+      "regional focuses: missing or repeated country focuses")
+regional_loc = load_loc(M / "localisation/russian/ktits_regional_l_russian.yml")
+check(bool(regional_ids) and "ktits_regional_dmk_demand_afr" in regional_loc
+      and all(regional_loc.get(fid) and regional_loc.get(fid + "_desc") for fid in regional_ids),
+      "regional focuses: country focuses and eastern demands have localisation",
+      "regional focuses: missing focus or demand localisation")
+cft = M / "common/national_focus"
+generic_roots = set(re.findall(r"(?m)^\s*shared_focus\s*=\s*(\w+)", gen_t))
+local_roots = {root for group in COUNTRY_ROOTS.values() for root in group}
+check(bool(generic_roots) and not generic_roots & local_roots and gen != gen_t,
+      "country trees: common definitions published once and private branches excluded from the default",
+      "country trees: default tree or common definitions are incorrect")
+for name, tag in (("afr", "AFR"), ("x06", "X06"), ("brt", next(t for t, lore in tag2lore.items() if lore == "BRT"))):
+    p = cft / f"ktits_{name}_tree.txt"
+    tree = p.read_text(encoding="utf-8-sig") if p.is_file() else ""
+    roots = set(re.findall(r"(?m)^\s*shared_focus\s*=\s*(\w+)", tree))
+    expected_roots = set(COUNTRY_ROOTS[name])
+    if name != "brt":
+        expected_roots.update((*BASE_ROOTS, *KYT_ROOTS, REGIONAL_ROOT))
+    reset_supported = f"has_focus_tree = ktits_{name}_focus" in a_ef
+    check(roots == expected_roots and f"id = ktits_{name}_focus" in tree
+          and f"original_tag = {tag}" in tree and reset_supported == (name != "brt"),
+          f"country trees: {tag} has the correct branches and political reset policy",
+          f"country trees: wrong branches or political reset policy for {tag}")
+expansion = gen.partition("# BEGIN KTITS FOCUS EXPANSIONS")[2].partition("# END KTITS FOCUS EXPANSIONS")[0]
+exp_ids = re.findall(r"(?m)^\s*id\s*=\s*(ktits_\w+_exp_\d+_\d+)", expansion)
+expected_expansions = {"brt": 107, "dmk": 17, "trv": 17, "mln": 7, "ame": 7}
+check(all(sum(fid.startswith(f"ktits_{tag}_exp_") for fid in exp_ids) == count
+          for tag, count in expected_expansions.items())
+      and len(exp_ids) == len(set(exp_ids)) == sum(expected_expansions.values()),
+      "focus expansions: Brittan and four countries meet their national-tree minimum",
+      "focus expansions: missing or duplicate expansion focuses")
+brittan_layout = {}
+brittan_tree = cft / "ktits_brt_tree.txt"
+brittan_tree_text = brittan_tree.read_text(encoding="utf-8-sig") if brittan_tree.is_file() else ""
+for key, start, _, end, _, depth in FV.parse(gen):
+    if key != "focus" or depth != 1:
+        continue
+    body = gen[start:end]
+    focus = re.search(r"(?m)^\s*id\s*=\s*(ktits_(?:regional_brt_|brt_exp_)\w+)", body)
+    if focus:
+        x, y = (int(re.search(rf"(?m)^\s*{axis}\s*=\s*(\d+)", body)[1]) for axis in ("x", "y"))
+        parent = re.search(r"prerequisite\s*=\s*\{\s*focus\s*=\s*(\w+)", body)
+        brittan_layout[focus[1]] = (x, y, parent[1] if parent else None)
+check(len(brittan_layout) == 115 and len({(x, y) for x, y, _ in brittan_layout.values()}) == 115
+      and all(parent is None or (parent in brittan_layout and y == brittan_layout[parent][1] + 1)
+              for _, y, parent in brittan_layout.values())
+      and BRITTAN_CONTINUOUS_Y > max(y for _, y, _ in brittan_layout.values()) * 130 + 100
+      and f"continuous_focus_position = {{ x = 40 y = {BRITTAN_CONTINUOUS_Y} }}" in brittan_tree_text,
+      "Brittan layout: all 115 nodes are distinct, links go down, and the continuous panel is below",
+      "Brittan layout: missing or overlapping nodes, misplaced prerequisite links, or continuous panel")
 
 for lvl, msg in res:
     w[lvl] += 1

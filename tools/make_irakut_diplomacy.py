@@ -48,19 +48,15 @@ def write(mod, rel, content):
 def build(mod):
     tags = {lore: tag for tag, lore in L.load_mod(mod)["tag2lore"].items()}
     soviet, tyamov = tags["SVS"], tags["TMR"]
-    regions = "OR = { ktits_powder_irakut_member = yes ktits_powder_baku_member = yes }"
-    allowed = f"has_idea = {SPIRIT}\nhas_war = no"
-    exit_root = "ktits_powder_stop_offense"
+    regions = "ktits_powder_baku_member = yes"
+    allowed = f"{regions}\nhas_idea = {SPIRIT}\nhas_war = no"
     exit_final = "ktits_powder_non_aggression"
     unite = "ktits_irakut_declare_unification"
     treaty = "ktits_irakut_cooperation"
     join = "ktits_irakut_ask_alliance"
     pact = """any_neighbor_country = {
         has_non_aggression_pact_with = ROOT
-        OR = {
-            AND = { ktits_powder_irakut_member = yes ROOT = { ktits_powder_irakut_member = yes } }
-            AND = { ktits_powder_baku_member = yes ROOT = { ktits_powder_baku_member = yes } }
-        }
+        ktits_powder_baku_member = yes
     }"""
     pact_tooltip = f"custom_trigger_tooltip = {{ tooltip = {PREFIX}_pact_tt\n{pact}\n}}"
     majority_tooltip = f"custom_trigger_tooltip = {{ tooltip = {PREFIX}_majority_tt\n{READY}\n}}"
@@ -100,12 +96,8 @@ def build(mod):
     }}"""
 
     bloc = "\n".join((
-        focus(exit_root, "improve_relations", 114, 6, allowed,
-              "add_political_power = 25\nset_country_flag = ktits_powder_negotiating\n"
-              f"ktits_powder_cancel_offense = yes\ncustom_effect_tooltip = {PREFIX}_negotiate_tt",
-              branch=regions),
-        focus(exit_final, "alliance", 114, 7, allowed + "\n" + pact_tooltip,
-              "add_stability = 0.05\nktits_powder_leave = yes", prerequisite=exit_root),
+        focus(exit_final, "alliance", 114, 6, allowed + "\n" + pact_tooltip,
+              "add_stability = 0.05\nktits_powder_leave = yes", branch=regions),
         focus(unite, "national_unity", 118, 6, majority_tooltip, "add_stability = 0.05",
               branch=f"OR = {{ ktits_powder_irakut_member = yes ktits_powder_irakut_majority = yes "
                      f"has_completed_focus = {unite} }}"),
@@ -319,13 +311,11 @@ country_event = {{
     option = {{ name = {PREFIX}_acknowledge }}
 }}
 """ for number in (3, 4, 5)))
-    localize(mod, exit_root, exit_final, unite, treaty, join)
+    localize(mod, exit_final, unite, treaty, join)
 
 
-def localize(mod, exit_root, exit_final, unite, treaty, join):
+def localize(mod, exit_final, unite, treaty, join):
     loc = {
-        exit_root: ("Прекратить наступательную подготовку", "Halt Offensive Preparations"),
-        exit_root + "_desc": ("Правительство отзывает приказы и открывает переговоры.", "The government recalls its orders and opens talks."),
         exit_final: ("Договоры о ненападении", "Non-Aggression Pacts"),
         exit_final + "_desc": ("Соседи обмениваются гарантиями безопасности.", "Neighbours exchange security guarantees."),
         unite: ("Объявить объединение региона", "Declare Regional Unification"),
@@ -338,7 +328,6 @@ def localize(mod, exit_root, exit_final, unite, treaty, join):
     texts = {
         "pact_tt": ("Заключён договор о ненападении с соседом из того же региона.", "A non-aggression pact is in force with a neighbour in the same region."),
         "majority_tt": ("Механика Иракута завершена. Собрано стран региона: [?ktits_powder_irakut_count|0] из 3. Требуется 2.", "The Irakut mechanic has ended. Regional countries united: [?ktits_powder_irakut_count|0] of 3. Requires 2."),
-        "negotiate_tt": ("Отменяет наступательные планы и блокирует их подготовку. Договор можно предложить соседу через дипломатию.", "Cancels offensive plans and prevents new ones. A pact can be proposed to a neighbour through diplomacy."),
         "invite_tt": ("Открывает предложение о сотрудничестве. Выбранный покровитель получает первое приглашение.", "Unlocks cooperation offers. The chosen patron receives the first invitation."),
         "join_tt": ("Открывает решение о вступлении в альянс партнёра.", "Unlocks a decision to request membership in the partner's alliance."),
         "category": ("Дипломатия объединённого Иракута", "Diplomacy of a United Irakut"),

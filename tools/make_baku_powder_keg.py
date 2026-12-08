@@ -72,6 +72,15 @@ DEFENSE = P + "prepare_defense"
 DEFENSE_READY = P + "defense_ready"
 FORTIFIED = P + "fortified"
 ICON = "GFX_decision_generic_prepare_civil_war"
+ATTACK_COST = 50
+ATTACK_DAYS = 60
+PLAN_DAYS = 90
+AI_START = "1936.3.1"
+AI_WAR_COOLDOWN = 180
+AI_REASSESS_DAYS = 30
+AI_BUSY = P + "baku_ai_campaign"
+AI_REASSESS = P + "baku_ai_reassess"
+AI_COOLDOWN = P + "baku_ai_cooldown"
 
 
 def block(key, *lines):
@@ -114,11 +123,46 @@ def mission(key, days, flag, *timeout):
     )
 
 
+def historical_target(tag, eligible):
+    """Return the campaign rules and cleanup for an original Baku target."""
+    plan = f"{P}baku_ai_plan_{tag.lower()}"
+    valid = f"{plan}_valid"
+    cancel = (
+        f"clr_country_flag = {plan}",
+        f"clr_country_flag = {AI_BUSY}",
+        f"set_country_flag = {{ flag = {AI_REASSESS} days = {AI_REASSESS_DAYS} }}",
+    )
+    trigger = block(
+        valid, "is_ai = yes", "is_subject = no", "has_war = no",
+        eligible, no(f"is_in_faction_with = {tag}"),
+        f"{tag} = {{ is_ai = yes is_subject = no has_war = no }}",
+        block("strength_ratio", f"tag = {tag}", "ratio > 0.9"),
+    )
+    tick = guarded(
+        (f"has_country_flag = {plan}",),
+        guarded((no(f"{valid} = yes"),), *cancel),
+        block("else_if",
+              block("limit", f"has_country_flag = {{ flag = {plan} days > {ATTACK_DAYS + PLAN_DAYS - 1} }}"),
+              *cancel,
+              block("declare_war_on", f"target = {tag}", f"type = {GOAL}"),
+              f"set_global_flag = {{ flag = {AI_COOLDOWN} days = {AI_WAR_COOLDOWN} }}"),
+    )
+    start = guarded(
+        (no(f"has_country_flag = {AI_BUSY}"), f"{valid} = yes"),
+        f"add_political_power = -{ATTACK_COST}", f"set_country_flag = {plan}", f"set_country_flag = {AI_BUSY}",
+    )
+    cleanup = guarded((f"has_country_flag = {plan}",), *cancel)
+    threat = block("AND", f"tag = {tag}", block(
+        "any_other_country", f"has_country_flag = {{ flag = {plan} days > {ATTACK_DAYS - 1} }}"))
+    return trigger, tick, start, cleanup, threat
+
+
 def generate(info):
     groups, tags = state_groups(info)
     triggers, effects, decisions, daily = [], [], [], []
     goal_targets, goal_states = [], []
     offense_cleanup, track_targets, members_active = [], [], []
+    historical_start, historical_tick, historical_threats = [], [], []
     locale = []
 
     def loc(key, ru, en):
@@ -187,12 +231,22 @@ def generate(info):
             )
             triggers.append(block(
                 f"{P}can_target_{target}", active, f"has_idea = {SPIRIT}",
-                no(f"has_country_flag = {P}negotiating"), f"country_exists = {tag}",
+                f"country_exists = {tag}",
                 no(f"original_tag = {tag}"), f"is_neighbor_of = {tag}",
                 no(f"has_war_with = {tag}"), no(f"has_truce_with = {tag}"),
                 no(f"has_non_aggression_pact_with = {tag}"),
                 f"{tag} = {{ any_owned_state = {{ {region_state} is_controlled_by = PREV }} }}",
             ))
+            attack_ai = ["has_offensive_war = no"]
+            cleanup = ()
+            if region == "baku":
+                trigger, tick, start, cleanup, threat = historical_target(tag, eligible)
+                triggers.append(trigger)
+                historical_tick.append(tick)
+                historical_start.append(start)
+                historical_threats.append(threat)
+                attack_ai.append(no("is_historical_focus_on = yes"))
+                cleanup = (cleanup,)
             goal_targets.append(block("AND", f"PREV = {{ tag = {tag} }}",
                                       f"ROOT = {{ {eligible} has_country_flag = {ready} }}"))
             clear_target = f"{P}cancel_{target}"
@@ -209,6 +263,7 @@ def generate(info):
             ))
             effects.append(block(
                 clear_target,
+                *cleanup,
                 guarded((f"has_country_flag = {planning}",),
                         f"clr_country_flag = {planning}", f"clr_country_flag = {ATTACK_BUSY}",
                         f"remove_decision = {prepare}", notify(3)),
@@ -229,13 +284,14 @@ def generate(info):
             ))
             decisions.extend((
                 block(
-                    prepare, f"icon = {ICON}", "cost = 50", "days_remove = 60",
+                    prepare, f"icon = {ICON}", f"cost = {ATTACK_COST}", f"days_remove = {ATTACK_DAYS}",
                     block("visible", eligible),
                     block("available", no(f"has_country_flag = {ATTACK_BUSY}"),
                           no(f"has_country_flag = {ATTACK_READY}"),
+                          no(f"has_country_flag = {AI_BUSY}"),
                           no(f"has_country_flag = {invalid}")),
                     block("ai_will_do", "base = 0",
-                          block("modifier", "add = 10", "has_offensive_war = no",
+                          block("modifier", "add = 10", *attack_ai,
                                 block("strength_ratio", f"tag = {tag}", "ratio > 1"))),
                     block("complete_effect", block("hidden_effect",
                                                     f"set_country_flag = {ATTACK_BUSY}",
@@ -251,7 +307,7 @@ def generate(info):
                                 block("else", notify(3))),
                     )),
                 ),
-                mission(display, 90, ready, block("hidden_effect", f"clr_country_flag = {ready}",
+                mission(display, PLAN_DAYS, ready, block("hidden_effect", f"clr_country_flag = {ready}",
                                                   f"clr_country_flag = {ATTACK_READY}")),
             ))
             country = "$" + tag + "$"
@@ -261,7 +317,29 @@ def generate(info):
             loc(display, f"План наступления против {country} готов", f"Offensive plan against {country} ready")
             loc(display + "_desc", ready_ru, ready_en)
 
-    triggers.append(block(f"{P}active", f"has_idea = {SPIRIT}", block("OR", *members_active)))
+    historical_war = f"{P}baku_regional_war"
+    historical_threat = f"{P}baku_ai_threat"
+    triggers.extend((
+        block(f"{P}active", f"has_idea = {SPIRIT}", block("OR", *members_active)),
+        block(historical_war, f"{P}baku_member = yes",
+              block("any_enemy_country", f"{P}baku_member = yes")),
+        block(historical_threat, block("OR", *historical_threats)),
+    ))
+    daily.extend((
+        guarded((f"{historical_war} = yes",),
+                f"set_global_flag = {{ flag = {AI_COOLDOWN} days = {AI_WAR_COOLDOWN} }}"),
+        guarded((f"has_country_flag = {AI_BUSY}",), *historical_tick),
+        block("else_if", block("limit",
+              f"{P}baku_active = yes", f"has_idea = {SPIRIT}", "is_ai = yes",
+              "is_subject = no", "has_war = no",
+              block("OR", block("AND", "is_historical_focus_on = yes", f"date > {AI_START}"),
+                    block("AND", "is_historical_focus_on = no", "date > 1937.5.1")),
+              no(f"has_political_power < {ATTACK_COST}"),
+              no(f"has_country_flag = {ATTACK_BUSY}"), no(f"has_country_flag = {ATTACK_READY}"),
+              no(f"has_country_flag = {AI_REASSESS}"), no(f"has_global_flag = {AI_COOLDOWN}"),
+              no(block("any_country", block("OR", f"has_country_flag = {AI_BUSY}", f"{historical_war} = yes")))),
+              *historical_start),
+    ))
     effects.extend((
         block(f"{P}cancel_offense", *offense_cleanup),
         block(f"{P}clear", f"remove_ideas = {SPIRIT}", f"{P}cancel_offense = yes",
@@ -270,7 +348,7 @@ def generate(info):
               guarded((f"has_country_flag = {DEFENSE_READY}",),
                       f"clr_country_flag = {DEFENSE_READY}", f"remove_mission = {DEFENSE_READY}"),
               f"remove_ideas = {FORTIFIED}",
-              f"clr_country_flag = {P}negotiating", "ktits_ally_allow_found = yes"),
+              "ktits_ally_allow_found = yes"),
         block(f"{P}leave", f"set_country_flag = {P}left", f"{P}clear = yes"),
         block(f"{P}irakut_revolution_won", guarded((
             block("OR", f'original_tag = {tags["IRR"]}', f'original_tag = {tags["IRK"]}'),
@@ -283,7 +361,7 @@ def generate(info):
             block("visible", f"{P}active = yes"),
             block("available", no(f"has_country_flag = {DEFENSE}"), no(f"has_idea = {FORTIFIED}")),
             block("ai_will_do", "base = 5", block("modifier", "add = 25",
-                  block("OR", "has_defensive_war = yes", block(
+                  block("OR", "has_defensive_war = yes", f"{historical_threat} = yes", block(
                       "any_neighbor_country", block("OR", "has_wargoal_against = PREV",
                                                      "is_justifying_wargoal_against = PREV"))))),
             block("complete_effect", block("hidden_effect", f"set_country_flag = {DEFENSE}")),

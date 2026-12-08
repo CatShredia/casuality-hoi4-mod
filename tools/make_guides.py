@@ -38,6 +38,7 @@ SEC = {
     "k": ("Guide-Kazualia.md", 2, "Казуалия", "ktits_is_kazualia = yes"),
     "m": ("Guide-Irrakia.md", 3, "Ирракия", "original_tag = MLN"),
     "a": ("Guide-Irakikkistan.md", 4, "Иракиккистан", "original_tag = AME"),
+    "q": ("Guide-Kytai.md", 5, "Кытай", "original_tag = AFR"),
 }
 counts = {}
 for s, (fn, num, label, _) in SEC.items():
