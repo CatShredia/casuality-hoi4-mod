@@ -305,8 +305,9 @@ NEUTRAL = "has_government = neutrality"
 CENTRE_CANDIDATES = block("any_other_country", f"{P}recognition_candidate = yes")
 RECOGNIZED_CENTRE = any_of(
     f"AND = {{ is_subject_of = {tag} has_country_flag = {RECOGNIZED}_{tag} }}" for tag in KYT)
+recognition_access = any_of((block("AND", f"{DIP_STANCE}\n{CENTRE_CANDIDATES}"), RECOGNIZED_CENTRE))
 focuses += focus("recognize", 147, 3, "neutral", pp(25),
-                 prerequisite=f"{NEUTRAL}\n{DIP_STANCE}\n{CENTRE_CANDIDATES}",
+                 prerequisite=f"{NEUTRAL}\n{recognition_access}",
                  exclusive=("independent",), once=True)
 focuses += focus("agreement", 147, 4, "recognize", stab(), prerequisite=NEUTRAL, once=True)
 focuses += focus("obligations", 147, 5, "agreement", factory("obligations"),

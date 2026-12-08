@@ -15,9 +15,13 @@ KYT = {
 
 # Recruitment centers and existing garrisons chosen for the two unification armies.
 KYTAI_RESERVES = {
-    "AFR": ("Бэйчжао", (2570, 4488, 3057), (23, 1608, 4491)),
-    "X06": ("Чжаочэна", (3436, 1402), (3437, 664, 4232)),
+    "AFR": ("Бэйчжао", (2570, 4488, 3057, 3056, 1610, 2562, 4487), (23, 1608, 4491, 21, 2565)),
+    "X06": ("Чжаочэна", (3436, 1402, 3429, 1072, 4233), (3437, 664, 4232, 1, 658)),
 }
+
+KYTAI_STARTING_SUBJECTS = ("X04", "X05")
+# Initial stability and war support of the two unification armies.
+KYTAI_STARTING_MORALE = {"AFR": (0.40, 0.45), "X06": (0.55, 0.55)}
 
 from musi_enclave_data import MUSI_ENCLAVES
 

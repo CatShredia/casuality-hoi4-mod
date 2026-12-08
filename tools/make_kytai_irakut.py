@@ -19,6 +19,8 @@ states_dir = M / 'history/states'
 backup_dir = L.REPO / 'no_commit/temp/backup_kytai_start'
 land_oobs = ('AFR_1936.txt', 'AFR_1936_nsb.txt')
 naval_oobs = ('AFR_1936_naval.txt', 'AFR_1936_naval_mtg.txt')
+puppets_begin = '# KTITS_KYTAI_STARTING_SUBJECTS_BEGIN'
+puppets_end = '# KTITS_KYTAI_STARTING_SUBJECTS_END'
 division_block = re.compile(r'(?ms)^[ \t]*division\s*=\s*\{[^{}]*?^[ \t]*\}')
 template_block = re.compile(r'(?ms)^division_template\s*=\s*\{.*?^\}')
 
@@ -35,6 +37,12 @@ def replace_owner(sid, permitted, owner):
     assert m and m.group(2) in permitted, f'{sid}: unexpected owner {m.group(2) if m else None}'
     text = text[:m.start(2)] + owner + text[m.end(2):]
     p.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
+
+def starting_morale(tag):
+    if tag not in D.KYTAI_STARTING_MORALE:
+        return ''
+    stability, war_support = D.KYTAI_STARTING_MORALE[tag]
+    return f'set_stability = {stability:.2f}\nset_war_support = {war_support:.2f}\n'
 
 def partition_land_oob(source, province_owners):
     head, marker, tail = source.partition('units = {')
@@ -167,6 +175,15 @@ for lang in ('russian', 'english'):
     p.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
 
 base = (M / 'common/countries' / f"{info['tags']['AFR']}.txt").read_text(encoding='utf-8-sig')
+parent_history, = (M / 'history/countries').glob('AFR - *.txt')
+raw = parent_history.read_bytes()
+text = raw.decode('utf-8-sig')
+text = re.sub(rf'(?ms)^{puppets_begin}\r?\n.*?^{puppets_end}\r?\n?', '', text)
+text = re.sub(r'(?m)^set_(?:stability|war_support)[ \t]*=[^\r\n]*\r?\n?', '', text)
+puppets = ''.join(f'puppet = {tag}\n' for tag in D.KYTAI_STARTING_SUBJECTS)
+text = text.rstrip() + '\n\n' + starting_morale('AFR') + f'{puppets_begin}\n{puppets}{puppets_end}\n'
+parent_history.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
+
 color_entries = []
 for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
     if tag == 'AFR':
@@ -180,7 +197,8 @@ for i, (tag, (name, leader, ids)) in enumerate(D.KYT.items()):
     ruling_party = 'communism' if tag == 'X06' else 'neutrality'
     popularity = 'democratic = 10 fascism = 10 communism = 60 neutrality = 20' if tag == 'X06' else 'democratic = 10 fascism = 10 communism = 10 neutrality = 70'
     (M / f'common/characters/{tag}.txt').write_text(f'characters = {{\n\t{tag}_leader = {{\n\t\tname = "{leader}"\n\t\tcountry_leader = {{ ideology = {leader_ideology} traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n\t{tag}_casuality_leader = {{\n\t\tname = "Казуал-Предводитель"\n\t\tcountry_leader = {{ ideology = casuality_ideology traits = {{ }} expire = "1965.1.1.1" id = -1 }}\n\t}}\n}}\n', encoding='utf-8-sig')
-    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = {ruling_party} last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ {popularity} casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_1\noob = "{tag}_1936"\nif = {{ limit = {{ has_dlc = "No Step Back" }} set_oob = "{tag}_1936_nsb" }}\n', encoding='utf-8')
+    recognition = 'set_country_flag = ktits_kytai_recognized_AFR\n' if tag in D.KYTAI_STARTING_SUBJECTS else ''
+    (M / f'history/countries/{tag} - {tag}.txt').write_text(f'capital = {cap}\nset_technology = {{ infantry_weapons = 1 }}\nset_politics = {{ ruling_party = {ruling_party} last_election = "1936.1.1" election_frequency = 48 elections_allowed = no }}\nset_popularities = {{ {popularity} casuality = 0 theology = 0 }}\nrecruit_character = {tag}_leader\nrecruit_character = {tag}_casuality_leader\nadd_ideas = ktits_edu_1\noob = "{tag}_1936"\nif = {{ limit = {{ has_dlc = "No Step Back" }} set_oob = "{tag}_1936_nsb" }}\n' + starting_morale(tag) + recognition, encoding='utf-8')
     for d in ('gfx/flags', 'gfx/flags/medium', 'gfx/flags/small'):
         shutil.copyfile(M / d / 'AFR.tga', M / d / f'{tag}.tga')
     for lang in ('russian', 'english'):

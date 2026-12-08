@@ -17,7 +17,13 @@ COUNTRY_ROOTS = {
     "afr": ("ktits_kytai_afr_staff",),
     "x06": ("ktits_kytai_x06_opposition",),
     "brt": ("ktits_regional_brt_course",),
+    "dmk": ("ktits_dmk_register", "ktits_dmk_markets", "ktits_dmk_review", "ktits_regional_dmk_east"),
+    "csk": ("ktits_csk_circle", "ktits_csk_inventory", "ktits_csk_guards"),
+    "clb": ("ktits_clb_government", "ktits_clb_industry", "ktits_clb_railways", "ktits_clb_apparatus"),
 }
+LOCAL_POLITICS_SHARED_ROOTS = tuple(root for root in BASE_ROOTS if root != "ktits_pol_root")
+LOCAL_POLITICS_CONTINUOUS_Y = 2500
+LOCAL_POLITICS_TAGS = {"dmk": "DMK", "csk": "KZZ", "clb": "CLB"}
 REGIONAL_ROOT = "ktits_irakut_declare_unification"
 
 
@@ -68,10 +74,19 @@ def build(mod):
     generic_path.write_text(generic, encoding="utf-8", newline="\n")
 
     lore_tags = {lore: tag for tag, lore in L.load_mod(mod)["tag2lore"].items()}
-    for name, tag in (("afr", "AFR"), ("x06", "X06"), ("brt", lore_tags["BRT"])):
+    tree_tags = {"afr": "AFR", "x06": "X06", "brt": lore_tags["BRT"]}
+    tree_tags.update({name: lore_tags[lore] for name, lore in LOCAL_POLITICS_TAGS.items()})
+    for name, tag in tree_tags.items():
         local_roots = COUNTRY_ROOTS[name]
-        selected = local_roots if name == "brt" else (*BASE_ROOTS, *KYT_ROOTS, *local_roots, REGIONAL_ROOT)
-        continuous_y = BRITTAN_CONTINUOUS_Y if name == "brt" else 1450
+        if name == "brt":
+            selected = local_roots
+            continuous_y = BRITTAN_CONTINUOUS_Y
+        elif name in LOCAL_POLITICS_TAGS:
+            selected = (*LOCAL_POLITICS_SHARED_ROOTS, *local_roots)
+            continuous_y = LOCAL_POLITICS_CONTINUOUS_Y
+        else:
+            selected = (*BASE_ROOTS, *KYT_ROOTS, *local_roots, REGIONAL_ROOT)
+            continuous_y = 1450
         tree = f"""focus_tree = {{
     id = ktits_{name}_focus
     country = {{
@@ -85,7 +100,7 @@ def build(mod):
 {root_refs(selected)}}}
 """
         (folder / f"ktits_{name}_tree.txt").write_text(tree, encoding="utf-8", newline="\n")
-    print(f"Country focus trees: {len(definitions)} shared definitions; separate AFR, X06 and Brittan trees")
+    print(f"Country focus trees: {len(definitions)} shared definitions; separate trees: {', '.join(tree_tags.values())}")
 
 
 if __name__ == "__main__":

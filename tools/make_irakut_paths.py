@@ -333,8 +333,9 @@ def generate(mod):
 
         add_treaty(tag, country_name, country_name_en, enclave, prefix, eid, localize, event, okay,
                    triggers, decisions, daily)
-        add_uprising(tag, capital, brittan_capital, enclave, prefix, eid, event, okay,
-                     triggers, effects, daily, capitulation, annex)
+        add_uprising(tag, country_name, country_name_en, capital, brittan_capital, enclave,
+                     prefix, eid, localize, event, okay, triggers, effects, decisions, daily,
+                     capitulation, annex)
 
     generic = mod / "common/national_focus/generic.txt"
     source = generic.read_text(encoding="utf-8", newline="")
@@ -422,8 +423,8 @@ def add_treaty(tag, name, name_en, enclave, prefix, eid, localize, event, okay, 
     ), okay)
 
 
-def add_uprising(tag, capital, brittan_capital, enclave, prefix, eid, event, okay,
-                 triggers, effects, daily, capitulation, annex):
+def add_uprising(tag, name, name_en, capital, brittan_capital, enclave, prefix, eid, localize, event,
+                 okay, triggers, effects, decisions, daily, capitulation, annex):
     at_war = f"has_war_with = {BRITTAN}"
     no_other_war = unless(compact("any_enemy_country", unless(f"tag = {BRITTAN}")))
     brittan_no_other_war = compact(BRITTAN, unless(compact("any_enemy_country", unless(f"tag = {tag}"))))
@@ -433,9 +434,10 @@ def add_uprising(tag, capital, brittan_capital, enclave, prefix, eid, event, oka
     outcome = prefix + "war_outcome"
     battle_won = prefix + "defeated_brittan"
     battle_lost = prefix + "lost_to_brittan"
+    recognition = prefix + "independence_recognized"
     core_occupation = compact(str(enclave), f"is_owned_by = {BRITTAN}", f"is_controlled_by = {tag}")
     isolated = no_other_war + "\n" + brittan_no_other_war
-    clean = "\n".join(map(clear_flag, (ACTIVE, TOOK_ENCLAVE, battle_won, battle_lost)))
+    clean = "\n".join(map(clear_flag, (ACTIVE, TOOK_ENCLAVE, battle_won, battle_lost, recognition)))
 
     triggers.append(block(
         can_revolt, SUBJECT, "has_war = no", "has_capitulated = no", unless(flag(ACTIVE)),
@@ -470,6 +472,35 @@ def add_uprising(tag, capital, brittan_capital, enclave, prefix, eid, event, oka
         "Конец войны за независимость", "Огонь стих, а вопрос о будущем региона теперь решают условия мира.",
         "End of the War of Independence", "The guns fall silent. The terms of peace will now decide the region's future.",
     ), okay)
+    event(eid(13), (
+        "Бриттан признал независимость",
+        "Из Большого Джона пришло распоряжение прекратить огонь. Канцелярия Бриттана признаёт право местного правительства распоряжаться своими делами.",
+        "Brittan Recognizes Independence",
+        "An order to cease fire has arrived from Great John. Brittan's cabinet recognizes the local government's right to run its own affairs.",
+    ), okay)
+
+    active_revolt = compact(tag, flag(ACTIVE), INDEPENDENT, at_war)
+    recognize = "\n".join((f"tag = {BRITTAN}", f"country_exists = {tag}", active_revolt,
+                           compact(tag, no_other_war, unless(flag(recognition))), brittan_no_other_war))
+    decision_id = localize(
+        prefix + "brittan_recognize_independence",
+        f"Признать независимость страны «{name}»",
+        "Канцелярия Джона готовит ноту о признании и приказ гарнизонам сложить оружие.",
+        f"Recognize the Independence of {name_en}",
+        "John's office prepares a note of recognition and orders the garrisons to lay down their arms.",
+    )
+    decisions.append(block(
+        decision_id, "cost = 0",
+        compact("allowed", f"original_tag = {BRITTAN}"),
+        block("visible", f"tag = {BRITTAN}", f"country_exists = {tag}", active_revolt),
+        block("available", recognize),
+        compact("ai_will_do", "factor = 0"),
+        block("complete_effect", conditional(recognize, block(
+            tag, compact("set_country_flag", f"flag = {recognition}", "days = 7"),
+            compact("white_peace", f"tag = {BRITTAN}"),
+            conditional(unless(at_war), f"{outcome} = yes"),
+        ))),
+    ))
 
     # Capture the state controller before white peace restores the pre-war occupation.
     # Finish only after the two tags stop fighting, as white peace may be ineffective in a wider war.
@@ -481,7 +512,9 @@ def add_uprising(tag, capital, brittan_capital, enclave, prefix, eid, event, oka
                          conditional(at_war, compact(BRITTAN, compact("white_peace", f"tag = {tag}"))),
                          conditional(unless(at_war), f"{outcome} = yes")))
     effects.append(block(outcome,
-                         conditional(SUBJECT, clean, fire(eid(3))),
+                         conditional(flag(recognition) + "\n" + INDEPENDENT,
+                                     clean, "ktits_powder_irakut_revolution_won = yes", fire(eid(13))),
+                         block("else_if", block("limit", SUBJECT), clean, fire(eid(3))),
                          block("else_if",
                                block("limit", flag(battle_lost), isolated, INDEPENDENT,
                                      f"country_exists = {BRITTAN}", compact(BRITTAN, INDEPENDENT)),

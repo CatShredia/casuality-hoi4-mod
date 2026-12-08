@@ -149,6 +149,8 @@ def build(mod):
                 has_wargoal_against = {tag}
             }}"""
             eligibility = f"country_exists = {tag} {tag} = {{ is_subject = no }} is_subject = no {previous_war}"
+            if stage == "kushtun":
+                eligibility += " NOT = { has_country_flag = ktits_dmk_negotiating }"
             decisions.append(f"""    {key} = {{
         cost = 50
         fire_only_once = yes
