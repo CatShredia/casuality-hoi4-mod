@@ -128,6 +128,12 @@ INTEGRITY = f"has_country_flag = {UNITED}\n{DIRECT}"
 BORDER_STATE = block("any_neighbor_state", f"{REGION_STATE}\nis_owned_by = ROOT\nis_controlled_by = ROOT")
 
 triggers = block(P + "participant", any_of(f"tag = {tag}" for tag in KYT))
+triggers += block(P + "alliance_entry_ok", any_of((
+    "NOT = { original_tag = AFR }",
+    f"has_country_flag = {UNITED}",
+    block("AND", "threat > 0.50\n" + block("any_enemy_country", block(
+        "NOR", "\n".join(f"original_tag = {tag}" for tag in KYT)))),
+)))
 triggers += block(P + "region_state", any_of(f"state = {sid}" for sid in STATES))
 triggers += block(P + "owns_region_land", block("any_owned_state", REGION_STATE))
 triggers += block(P + "owns_and_controls_region", "is_subject = no\n" + "".join(

@@ -206,7 +206,7 @@ def build(M, lore2tag):
     ef += ("# scope = an overlord: its subjects are always in its alliance (author's rule). Scope inside: the subject, PREV = the overlord. Subjects cannot leave (the diplomacy trigger is blocked), the monthly check repairs the rest\n"
            "ktits_ally_sync_subjects = {\n\tevery_subject_country = {\n\t\tif = {\n\t\t\tlimit = {\n\t\t\t\tPREV = { is_in_faction = no }\n\t\t\t\tis_in_faction = yes\n\t\t\t}\n\t\t\tleave_faction = yes\n\t\t}\n"
            "\t\tif = {\n\t\t\tlimit = {\n\t\t\t\tPREV = { is_in_faction = yes }\n\t\t\t\tNOT = { is_in_faction_with = PREV }\n\t\t\t}\n\t\t\tif = {\n\t\t\t\tlimit = { is_in_faction = yes }\n\t\t\t\tleave_faction = yes\n\t\t\t}\n"
-           "\t\t\tif = {\n\t\t\t\tlimit = {\n\t\t\t\t\tNOT = { ktits_ally_barred = yes }\n\t\t\t\t\t# author's rule: a Casuality subject does not enter the alliance of a non-Casuality overlord\n\t\t\t\t\tOR = {\n\t\t\t\t\t\tNOT = { has_government = casuality }\n\t\t\t\t\t\tPREV = { has_government = casuality }\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tPREV = { add_to_faction = PREV }\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
+           "\t\t\tif = {\n\t\t\t\tlimit = {\n\t\t\t\t\tNOT = { ktits_ally_barred = yes }\n\t\t\t\t\tktits_kytai_alliance_entry_ok = yes\n\t\t\t\t\t# author's rule: a Casuality subject does not enter the alliance of a non-Casuality overlord\n\t\t\t\t\tOR = {\n\t\t\t\t\t\tNOT = { has_government = casuality }\n\t\t\t\t\t\tPREV = { has_government = casuality }\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tPREV = { add_to_faction = PREV }\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
     ef += ("# scope = any country: a country with Eternal Neutrality or Baku Powder Keg is never a member of an alliance (the engine puts subjects into the faction of the overlord by itself, so the check runs on startup and monthly)\n"
            "ktits_ally_purge_barred = {\n\tif = {\n\t\tlimit = {\n\t\t\tktits_ally_barred = yes\n\t\t\tis_in_faction = yes\n\t\t\tis_faction_leader = no\n\t\t}\n\t\tktits_ally_forget_member = yes\n\t\tleave_faction = yes\n\t}\n}\n\n")
     ef += ("# scope = any country: author's rule, a country that rules with Casuality is never a member of an alliance led by a non-Casuality leader (an exception to \"subjects are always in the alliance of the overlord\"): leaves, also after a change of ideology to Casuality\n"
@@ -407,7 +407,8 @@ ktits_ally_track = {
 
     w("common/on_actions/ktits_alliance_on_actions.txt",
       "on_actions = {\n\ton_startup = {\n\t\t# no country scope on startup: random_country gives one, the effect addresses the start leaders by tag and loops over all countries itself\n\t\teffect = {\n\t\t\trandom_country = {\n\t\t\t\tktits_ally_start = yes\n\t\t\t}\n\t\t}\n\t}\n"
-      "\ton_monthly = {\n\t\teffect = {\n\t\t\tktits_ally_monthly = yes\n\t\t}\n\t}\n\ton_daily = {\n\t\teffect = {\n\t\t\tktits_ally_track = yes\n\t\t}\n\t}\n}\n")
+      "\ton_monthly = {\n\t\teffect = {\n\t\t\tktits_ally_monthly = yes\n\t\t}\n\t}\n\ton_daily = {\n\t\teffect = {\n\t\t\tktits_ally_track = yes\n\t\t}\n\t}\n"
+      "\ton_offer_join_faction = {\n\t\teffect = {\n\t\t\tFROM = {\n\t\t\t\tif = {\n\t\t\t\t\tlimit = { is_in_faction = yes is_faction_leader = no NOT = { ktits_kytai_alliance_entry_ok = yes } }\n\t\t\t\t\tleave_faction = yes\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n")
 
     # ---------------- ideas ----------------
     idea = "# cooperation tiers (docs/global_mechanics/Alliances.md) and timed spirits of the cooperation decisions\nideas = {\n\tcountry = {\n"
@@ -456,6 +457,13 @@ ktits_ally_track = {
 		}
 		available = {
 			NOT = { has_country_flag = ktits_ally_refused }
+			if = {
+				limit = { original_tag = AFR }
+				custom_trigger_tooltip = {
+					tooltip = ktits_ally_kytai_entry_tt
+					ktits_kytai_alliance_entry_ok = yes
+				}
+			}
 			custom_trigger_tooltip = {
 				tooltip = ktits_ally_tension_tt
 				FROM = { ktits_ally_tension_ok = yes }
@@ -554,7 +562,7 @@ ktits_ally_track = {
     ev = "add_namespace = ktits_alliance\n\n"
     ev += (f"# FROM = the country that asks for membership\ncountry_event = {{\n\tid = ktits_alliance.1\n\ttitle = ktits_alliance.1.t\n{descs(1, True)}\tpicture = {pic}\n\tis_triggered_only = yes\n\tfire_only_once = no\n\n"
            "\toption = {\n\t\tname = ktits_alliance.1.a\n\t\tai_chance = {\n\t\t\tbase = 100\n\t\t\tmodifier = {\n\t\t\t\tfactor = 0\n\t\t\t\tOR = {\n\t\t\t\t\thas_war_with = FROM\n\t\t\t\t\tany_allied_country = { has_war_with = FROM }\n\t\t\t\t\thas_opinion = { target = FROM value < 0 }\n\t\t\t\t}\n\t\t\t}\n\t\t}\n"
-           "\t\tif = {\n\t\t\tlimit = { FROM = { is_in_faction = no } }\n\t\t\tadd_to_faction = FROM\n\t\t}\n\t}\n"
+           "\t\tif = {\n\t\t\tlimit = { FROM = { is_in_faction = no ktits_kytai_alliance_entry_ok = yes } }\n\t\t\tadd_to_faction = FROM\n\t\t}\n\t}\n"
            "\toption = {\n\t\tname = ktits_alliance.1.b\n\t\tai_chance = {\n\t\t\tbase = 0\n\t\t\tmodifier = {\n\t\t\t\tadd = 100\n\t\t\t\tOR = {\n\t\t\t\t\thas_war_with = FROM\n\t\t\t\t\tany_allied_country = { has_war_with = FROM }\n\t\t\t\t\thas_opinion = { target = FROM value < 0 }\n\t\t\t\t}\n\t\t\t}\n\t\t}\n"
            "\t\tFROM = {\n\t\t\tset_country_flag = { flag = ktits_ally_refused value = 1 days = 180 }\n\t\t}\n\t}\n}\n\n")
     ev += (f"# a member's ruling ideology group differs from the leader's (puppets cannot leave)\ncountry_event = {{\n\tid = ktits_alliance.3\n\ttitle = ktits_alliance.3.t\n{descs(3, False)}\tpicture = {pic}\n\tis_triggered_only = yes\n\tfire_only_once = no\n\n"
@@ -597,6 +605,8 @@ ktits_ally_track = {
     add("DIPLOMACY_CREATE_FACTION_NOT_RULE", "Создать альянс может только великая держава или страна с 30+ фабриками, не состоящая в альянсе и не марионетка", "Only a major power or a country with 30+ factories that is not in an alliance and not a puppet can create an alliance")  # overrides the vanilla key
     add("ktits_ally_can_found_tt", "Страна великая или средняя держава: не менее 30 фабрик (военных и гражданских вместе)", "The country is a major or a medium power: at least 30 factories (military and civilian together)")
     add("ktits_ally_invite_match_tt", "Та же идеологическая группа или общий враг: приглашаемая страна воюет хотя бы с одной страной, которая воюет с лидером альянса", "The same ideology group or a common enemy: the invited country is at war with a country that is at war with the alliance leader")
+    add("ktits_ally_kytai_entry_tt", "Кытаю нужно завершить объединение или воевать с внешней страной при мировой напряжённости выше 50%.",
+        "Kytai must complete reunification or be at war with a country outside Kytai while world tension exceeds 50%.")
     add("ktits_ally_request", "Просить о вступлении: [FROM.GetName]", "Request to join: [FROM.GetName]")
     add("ktits_ally_request_desc", "Посол с папкой документов отправляется к лидеру альянса. Просьбу можно подать, когда мир достаточно опасен для одиночек. Если лидер откажет, повторить просьбу можно будет только через полгода.")
     add("ktits_ally_course", "Сменить курс марионетки: [FROM.GetName]", "Change the puppet's course: [FROM.GetName]")
@@ -688,7 +698,7 @@ def replace_block(text, key, new):
 DIPLO = {
     "DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER": "custom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_diplo_blocked\n\t\talways = no\n\t}",
     # the vanilla button "Пригласить в альянс" (this = the inviter, FROM = the invited): the leader invites a free independent country of the same ideology group or with a common enemy, if the world tension allows; the vanilla AI acceptance stays
-    "DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER": ("is_faction_leader = yes\n\tFROM = {\n\t\tis_in_faction = no\n\t\tis_subject = no\n\t\tNOT = { ktits_ally_barred = yes }\n\t}\n"
+    "DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER": ("is_faction_leader = yes\n\tFROM = {\n\t\tis_in_faction = no\n\t\tis_subject = no\n\t\tNOT = { ktits_ally_barred = yes }\n\t\tif = { limit = { original_tag = AFR } custom_trigger_tooltip = { tooltip = ktits_ally_kytai_entry_tt ktits_kytai_alliance_entry_ok = yes } }\n\t}\n"
                                                     "\tcustom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_tension_tt\n\t\tktits_ally_tension_ok = yes\n\t}\n"
                                                     "\tcustom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_invite_match_tt\n\t\tktits_ally_invite_match = yes\n\t}"),
     "DIPLOMACY_LEAVE_FACTION_ENABLE_TRIGGER": ("if = {\n\t\tlimit = {\n\t\t\thas_game_rule = {\n\t\t\t\trule = allow_leave_faction\n\t\t\t\toption = BLOCKED\n\t\t\t}\n\t\t}\n\t\tcustom_trigger_tooltip = {\n\t\t\ttooltip = RULE_ALLOW_LEAVE_FACTION_BLOCKED_TOOLTIP\n\t\t\talways = no\n\t\t}\n\t}\n"

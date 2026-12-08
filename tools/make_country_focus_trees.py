@@ -20,10 +20,11 @@ COUNTRY_ROOTS = {
     "dmk": ("ktits_dmk_register", "ktits_dmk_markets", "ktits_dmk_review", "ktits_regional_dmk_east"),
     "csk": ("ktits_csk_circle", "ktits_csk_inventory", "ktits_csk_guards"),
     "clb": ("ktits_clb_government", "ktits_clb_industry", "ktits_clb_railways", "ktits_clb_apparatus"),
+    "trv": ("ktits_regional_trv_council",),
 }
 LOCAL_POLITICS_SHARED_ROOTS = tuple(root for root in BASE_ROOTS if root != "ktits_pol_root")
 LOCAL_POLITICS_CONTINUOUS_Y = 2500
-LOCAL_POLITICS_TAGS = {"dmk": "DMK", "csk": "KZZ", "clb": "CLB"}
+LOCAL_POLITICS_TAGS = {"dmk": "DMK", "csk": "KZZ", "clb": "CLB", "trv": "TRV"}
 REGIONAL_ROOT = "ktits_irakut_declare_unification"
 
 

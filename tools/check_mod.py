@@ -24,6 +24,7 @@ from make_starting_air import airfield
 from make_naval_ai import LANDING_TASKFORCE, WAR_AI_DEFINES
 from make_major_forces import ARMOR, MAJOR_LORE, MOUNTAIN, SHIP_CLASSES
 import make_saraykum_balance as SRK
+import make_eastern_fleet_balance as EAST
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -238,10 +239,33 @@ for major_tag, major_lore in info["tag2lore"].items():
         roles = set(re.findall(r"\bdefinition\s*=\s*(\w+)", naval))
         if roles and not {"destroyer", *SHIP_CLASSES}.issubset(roles):
             major_naval_issues.append(stem)
+        if major_lore in {"KTY", "BLK"}:
+            expected_fleet = EAST.AFR_SHIPS if major_lore == "KTY" else EAST.BLACK_SHIPS[stem.endswith("_mtg")]
+            check(EAST.force_counts(naval) == expected_fleet,
+                  f"Eastern fleet: {stem} matches the starting balance",
+                  f"Eastern fleet: unexpected classes or ship counts in {stem}")
 check(not major_land_issues, "Major powers: deployed armour and special forces in both land OOBs",
       f"Major powers: specialization missing in {major_land_issues}")
 check(not major_naval_issues, "Major powers: mixed fleets in both naval OOBs",
       f"Major powers: classes missing in {major_naval_issues}")
+for tag, plan in (("AFR", EAST.AFR_INDUSTRY),
+                  (next(tag for tag, lore in tag2lore.items() if lore == "BLK"),
+                   {sid: {"dockyard": amount} for sid, amount in EAST.BLACK_DOCKYARDS.items()})):
+    balance = {}
+    for sid, info_state in states.items():
+        if info_state["owner"] != tag:
+            continue
+        text = Path(info_state["file"]).read_text(encoding="utf-8-sig")
+        node = EAST.state_factories(text)
+        if node:
+            _, _, start, end, _, _ = node
+            keys = "industrial_complex|arms_factory|dockyard" if tag == "AFR" else "dockyard"
+            counts = {key: int(count) for key, count in
+                      re.findall(rf"(?m)^\s*({keys})\s*=\s*(\d+)", text[start:end]) if int(count)}
+            if counts:
+                balance[sid] = counts
+    check(balance == plan, f"Eastern industry: {tag} matches the starting balance",
+          f"Eastern industry: unexpected starting buildings in {tag}: {balance}")
 
 def read_ai_file(relative):
     path = M / relative
@@ -468,7 +492,7 @@ all_foc = re.findall(r"(?m)^\tfocus = \{\r?\n\t\tid = (\w+)", gen)
 check(all_foc and all(i.startswith("ktits_") for i in all_foc) and "id = generic_focus" in gen and "initial_show_position" in gen,
       f"generic tree: {len(all_foc)} focuses, all ours (vanilla generic focuses removed), header generic_focus kept", f"generic tree: foreign focuses {[i for i in all_foc if not i.startswith('ktits_')][:5]}")
 generic_layout = re.sub(
-    r"(?ms)^# BEGIN KTITS (DMITROV|COSSACK|CHELYABA) FOCUSES\r?\n.*?^# END KTITS \1 FOCUSES\r?\n", "", gen
+    r"(?ms)^# BEGIN KTITS (DMITROV|COSSACK|CHELYABA|TRAVINNAYA) FOCUSES\r?\n.*?^# END KTITS \1 FOCUSES\r?\n", "", gen
 )
 gx = [int(x) for x in re.findall(r"(?m)^\t\tx = (-?\d+)\r?$", generic_layout)]
 check(gx and min(gx) == 0 and max(gx) <= 130, f"generic tree: x range {min(gx) if gx else '?'}..{max(gx) if gx else '?'} (starts at 0, branches shifted left)", "generic tree: x range wrong (must start at 0 and end by 130)")
@@ -1387,6 +1411,13 @@ check(all(f"custom_effect_tooltip = {focus_id}_tt" in economy_tree for focus_id 
       "Kytai: economic focus tooltips, immediate milestones and a surveyed industry spirit",
       "Kytai: incomplete economy effects, milestone registration or reward tooltips")
 campaign_triggers = _kz("common/scripted_triggers/ktits_kytai_unity.txt")
+ky_entry = campaign_triggers.partition("ktits_kytai_alliance_entry_ok = {")[2].split("\n}", 1)[0]
+check(all(term in ky_entry for term in ("has_country_flag = ktits_kytai_united", "threat > 0.50", "any_enemy_country"))
+      and all(f"original_tag = {tag}" in ky_entry for tag in KID.KYT)
+      and all("ktits_kytai_alliance_entry_ok = yes" in output for output in (
+          a_dc, a_ev, a_oa, a_ef, dblk_early("DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER"))),
+      "Kytai: only reunification or high tension and external war permit alliance entry",
+      "Kytai: missing alliance eligibility conditions or a joining path bypasses them")
 campaign_effects = _kz("common/scripted_effects/ktits_kytai_unity.txt").partition("ktits_kytai_campaign_tick = {")[2]
 campaign_targets = {tag: campaign_triggers.partition(f"ktits_kytai_campaign_target_{tag.lower()} = {{")[2].split("\n}", 1)[0]
                     for tag in ("AFR", "X06")}
@@ -1718,6 +1749,23 @@ check("ktits_clb_reconcile_pressure" in clb_effects
       and "ktits_clb_events.2" in clb_decisions,
       "Chelyaba: railways, pressure, Soviet campaign and treaty are wired",
       "Chelyaba: missing railways, pressure or Soviet interactions")
+
+trv_branch = gen.partition("# BEGIN KTITS TRAVINNAYA FOCUSES")[2].partition("# END KTITS TRAVINNAYA FOCUSES")[0]
+trv_ids = re.findall(r"(?m)^\s*id\s*=\s*(ktits_trv_\w+)", trv_branch)
+trv_triggers = _kz("common/scripted_triggers/ktits_trv_trade.txt")
+trv_actions = _kz("common/on_actions/ktits_trv_trade.txt")
+trv_decisions = _kz("common/decisions/ktits_trv_trade.txt")
+for language in ("russian", "english"):
+    trv_loc = load_loc(M / f"localisation/{language}/ktits_trv_l_{language}.yml")
+    check(len(trv_ids) == len(set(trv_ids)) == 31
+          and all(trv_loc.get(fid) and trv_loc.get(fid + "_desc") for fid in trv_ids),
+          f"Travinnaya: 31 local focuses with {language} localisation",
+          f"Travinnaya: missing or duplicate focuses or missing {language} localisation")
+check(trv_actions.count("var = ktits_trv_grass_stock value = 2") == 3
+      and all(term in trv_triggers for term in ("is_subject = no", "convoy > 59", "convoy > 39"))
+      and all(f"ktits_trv_{partner}_shipment" in trv_decisions for partner in ("brit", "soy")),
+      "Travinnaya: three ports supply Grass, with convoy gates and two trading partners",
+      "Travinnaya: incomplete Grass trade")
 
 for lvl, msg in res:
     w[lvl] += 1
