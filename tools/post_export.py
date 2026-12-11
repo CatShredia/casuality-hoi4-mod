@@ -91,6 +91,7 @@ steps = [("magnolia_restore", ["make_magnolia_split.py", *m, "--restore"]),
          ("naval_ai", ["make_naval_ai.py", *m]),
          ("major_forces", ["make_major_forces.py", *m]),
          ("eastern_fleet_balance", ["make_eastern_fleet_balance.py", *m]),
+         ("major_power_balance", ["rebalance_major_powers.py", *m]),
          ("black_kingdom", ["make_black_kingdom.py", *m]),
          ("baku_powder_keg", ["make_baku_powder_keg.py", *m]),
          ("irakut_paths", ["make_irakut_paths.py", *m]),
@@ -100,6 +101,9 @@ steps = [("magnolia_restore", ["make_magnolia_split.py", *m, "--restore"]),
          ("cossack", ["make_cossack.py", *m]),
          ("chelyaba", ["make_chelyaba.py", *m]),
          ("travinnaya", ["make_travinnaya.py", *m]),
+         ("soy_republic", ["make_soy_republic.py", *m]),
+         ("tyamov_reich", ["make_tyamov_reich.py", *m]),
+         ("deputy_federation", ["make_deputy_federation.py", *m]),
          ("focus_expansions", ["make_focus_expansions.py", *m]),
          ("guides", ["make_guides.py", *m]),
          ("sovpictures", ["make_soviet_pictures.py", *m]),
@@ -111,6 +115,7 @@ steps = [("magnolia_restore", ["make_magnolia_split.py", *m, "--restore"]),
          ("pictures", ["make_pictures.py", *m]),
          ("icons", ["make_icons.py", *m]),
          ("country_focus_trees", ["make_country_focus_trees.py", *m]),
+         ("ktits_art", ["make_ktits_art.py", *m]),
          ("check", ["check_mod.py", *m])]
 for name, args in steps:
     if name not in skip:
@@ -123,3 +128,4 @@ for k, v in results.items():
     print(f"{k:11s} {'ok' if v == 0 else 'FAILED (exit ' + str(v) + ')':22s} {times.get(k, 0):6.1f} s")
 print(f"{'total':11s} {'':22s} {time.time() - T_START:6.1f} s")
 sys.exit(1 if any(v for v in results.values()) else 0)
+

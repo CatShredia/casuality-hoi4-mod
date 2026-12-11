@@ -21,10 +21,14 @@ COUNTRY_ROOTS = {
     "csk": ("ktits_csk_circle", "ktits_csk_inventory", "ktits_csk_guards"),
     "clb": ("ktits_clb_government", "ktits_clb_industry", "ktits_clb_railways", "ktits_clb_apparatus"),
     "trv": ("ktits_regional_trv_council",),
+    "soy": ("ktits_soy_session", "ktits_soy_industry", "ktits_soy_navy", "ktits_soy_army"),
+    "tmr": ("ktits_tmr_edict", "ktits_tmr_industry", "ktits_tmr_forces"),
+    "fdp": ("ktits_fdp_session", "ktits_fdp_public_works", "ktits_fdp_defense", "ktits_fdp_compacts"),
 }
 LOCAL_POLITICS_SHARED_ROOTS = tuple(root for root in BASE_ROOTS if root != "ktits_pol_root")
 LOCAL_POLITICS_CONTINUOUS_Y = 2500
 LOCAL_POLITICS_TAGS = {"dmk": "DMK", "csk": "KZZ", "clb": "CLB", "trv": "TRV"}
+NATIONAL_ONLY_TAGS = {"soy": "SOY", "tmr": "TMR", "fdp": "FDP"}
 REGIONAL_ROOT = "ktits_irakut_declare_unification"
 
 
@@ -77,6 +81,7 @@ def build(mod):
     lore_tags = {lore: tag for tag, lore in L.load_mod(mod)["tag2lore"].items()}
     tree_tags = {"afr": "AFR", "x06": "X06", "brt": lore_tags["BRT"]}
     tree_tags.update({name: lore_tags[lore] for name, lore in LOCAL_POLITICS_TAGS.items()})
+    tree_tags.update({name: lore_tags[lore] for name, lore in NATIONAL_ONLY_TAGS.items()})
     for name, tag in tree_tags.items():
         local_roots = COUNTRY_ROOTS[name]
         if name == "brt":
@@ -84,6 +89,9 @@ def build(mod):
             continuous_y = BRITTAN_CONTINUOUS_Y
         elif name in LOCAL_POLITICS_TAGS:
             selected = (*LOCAL_POLITICS_SHARED_ROOTS, *local_roots)
+            continuous_y = LOCAL_POLITICS_CONTINUOUS_Y
+        elif name in NATIONAL_ONLY_TAGS:
+            selected = local_roots
             continuous_y = LOCAL_POLITICS_CONTINUOUS_Y
         else:
             selected = (*BASE_ROOTS, *KYT_ROOTS, *local_roots, REGIONAL_ROOT)

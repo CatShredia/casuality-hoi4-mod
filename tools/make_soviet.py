@@ -9,6 +9,7 @@ localisation ru/en ktits_soviet_l_*.yml. Usage: python tools/make_soviet.py [--m
 import argparse, math, re
 from pathlib import Path
 import lore_data as L
+from soviet_political_expansion import POLITICAL
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -113,12 +114,13 @@ def wargoal(tag, ids, key, r):   # [uncertain: take_claimed_state with generator
 def annex_wg(tag, key, r):
     ttl(key, r)
     return f"custom_effect_tooltip = {key}\nhidden_effect = {{ create_wargoal = {{ type = annex_everything target = {tag} }} }}\n"
+EXP_TARGETS = set()
 def expansion(tag, ids, key, name):
-    # Keep the existing limited territorial war goal and encourage the AI to use it.
+    # Keep the war goal; readiness and competing wars govern AI declarations.
+    EXP_TARGETS.add(tag)
     return (f"if = {{ limit = {{ country_exists = {tag} }}\n"
             + wargoal(tag, ids, key, f"Цель войны на претензионные штаты: {name}")
-            + f"add_ai_strategy = {{ type = conquer id = {tag} value = 200 }}\n"
-            + f"add_ai_strategy = {{ type = prepare_for_war id = {tag} value = 100 }}\n}}\n")
+            + "}\n")
 def ev(tag, eid, key, r):
     ttl(key, r)
     return f"custom_effect_tooltip = {key}\nhidden_effect = {{ {tag} = {{ country_event = {{ id = ktits_soviet.{eid} }} }} }}\n"
@@ -153,12 +155,29 @@ ttl(P + "tt_pers_won", "Одна из личностей Генсека побе
 PERS_OK = f"custom_trigger_tooltip = {{\n    tooltip = {P}tt_pers_won\n    has_country_flag = {P}pers_won\n}}"
 fc("cong", "Съезд после войны", "root", [], [], None, pp(50) + flag(P + "congress"), ai=1000, icon="GFX_goal_generic_dangerous_deal")
 ROOTS = ["u1", "r1", "m1", "t1", "k1", "f1"]
-def root(i, key, pre, rew, ai, avail=None): fc(i, key, "p_" + i, [["cong"]], [x for x in ROOTS if x != i], avail or PERS_OK, rew, ai=ai)
+PATH_PERSONALITY = {"u1": "schizo", "r1": "soft", "m1": "soft", "t1": "hard", "k1": "schizo", "f1": "auto"}
+PERSONALITY_LABEL = {"schizo": "Шиз", "soft": "Мягкий коммунист", "hard": "Жёсткий коммунист", "auto": "Самодержец"}
+PATH_IDEOLOGY = {"r1": "democratic", "m1": "communism", "t1": "communism", "k1": "casuality", "f1": "fascism"}
+PATH_SUPPORT = {"democratic": "демократического", "communism": "коммунистического", "casuality": "казуального", "fascism": "фашистского", "theology": "теологического"}
+for _ideology, _label in PATH_SUPPORT.items():
+    SP[f"{P}sp_path_{_ideology}"] = (f"Агитация {_label} курса", "Сторонники выбранного курса объясняют гражданам свою программу и собирают поддержку.", {f"{_ideology}_drift": 0.10})
+def path_support(ideology):
+    # Timed idea expires independently after 1095 days; the change hook below
+    # removes it sooner if the promoted ideology takes power.
+    cleanup = "".join(f"if = {{ limit = {{ has_idea = {P}sp_path_{other} }} remove_ideas = {P}sp_path_{other} }}\n" for other in PATH_SUPPORT if other != ideology)
+    return cleanup + f"if = {{ limit = {{ NOT = {{ has_government = {ideology} }} }} add_timed_idea = {{ idea = {P}sp_path_{ideology} days = 1095 }} }}\n"
+def root(i, key, pre, rew, ai, avail=None):
+    personality = PATH_PERSONALITY[i]
+    tt = P + "tt_path_" + personality
+    ttl(tt, f"Победила личность «{PERSONALITY_LABEL[personality]}» или найден баланс")
+    gate = (f"{PERS_OK}\ncustom_trigger_tooltip = {{\n    tooltip = {tt}\n"
+            f"    OR = {{ has_idea = {P}sp_pw_{personality} has_idea = {P}sp_pw_balance }}\n}}")
+    fc(i, key, "p_" + i, [["cong"]], [x for x in ROOTS if x != i], gate + ("\n" + avail if avail else ""), rew + (path_support(PATH_IDEOLOGY[i]) if i in PATH_IDEOLOGY else ""), ai=ai)
 root("u1", "Немыслимый вариант", 0, pop("theology", 5) + pop("democratic", 5) + INT(-5), 40)
-fc("u2", "Оружие для недовольных", "p_u1", [["u1"]], [], None, pop("theology", 15), ai=120)
+fc("u2", "Оружие для недовольных", "p_u1", [["u1"]], [], None, pop("theology", 15) + path_support("theology"), ai=120)
 fc("u3", "Вторая гражданская", "p_u1", [["u2"]], [], needs("theology", 30, P + "tt_need_th30"),
    tip(P + "tt_civil", "Гражданская война: Союз против теократов") + "start_civil_war = { ideology = theology size = 0.4 }\n", ai=120)
-fc("g1", "Гласность", "p_u1", [["u1"]], ["u2"], None, pop("democratic", 15) + stab(-5), ai=120)
+fc("g1", "Гласность", "p_u1", [["u1"]], ["u2"], None, pop("democratic", 15) + stab(-5) + path_support("democratic"), ai=120)
 fc("g2", "Свободные выборы", "p_u1", [["g1"]], [], None, pop("democratic", 20), ai=120)
 fc("g3", "Соевый Советский Союз", "p_u1", [["g2"]], [], needs("democratic", 50, P + "tt_need_dem"),
    "set_politics = { ruling_party = democratic elections_allowed = yes }\nset_cosmetic_tag = ktits_sov_soy\n" + OP(SOYA, 50), ai=120)
@@ -168,7 +187,16 @@ fc("r3", "Договоры с республиками", "p_r1", [["r2"]], [], N
 fc("r4", "Президентский Союз", "p_r1", [["r3"]], [], None, INT(5) + flag(P + "president") + stab(3) + "set_cosmetic_tag = ktits_sov_pres\n", ai=120)
 fc("r5", "Ослабление цензуры", "p_r1", [["r1"]], [], None, pop("democratic", 10), ai=120)
 fc("r6", "Многопартийность", "p_r1", [["r5"]], [], None, pop("democratic", 15) + BAL(-10), ai=120)
-fc("r7", "Демократический Союз", "p_r1", [["r6"]], [], needs("democratic", 50, P + "tt_need_dem"), "set_politics = { ruling_party = democratic elections_allowed = yes }\n", ai=120)
+fc("r7", "Демократический Союз", "p_r1", [["r6"]], ["r10"], needs("democratic", 50, P + "tt_need_dem"), "set_politics = { ruling_party = democratic elections_allowed = yes }\n", ai=120)
+fc("r10", "Право республик выбирать", "p_r1", [["r6"]], ["r7"], None, pop("democratic", 20), ai=120)
+fc("r11", "Демократическое соглашение", "p_r1", [["r10"]], [], needs("democratic", 50, P + "tt_need_dem"), "set_politics = { ruling_party = democratic elections_allowed = yes }\n", ai=120)
+PEACE_INDEPENDENT = "has_war = no\n            is_subject = no\n            is_in_faction = no"
+fc("r12", "Роспуск Союза", "p_r1", [["r11"]], [], PEACE_INDEPENDENT,
+   tip(P + "tt_republics_release", "Принадлежащие Союзу республики и его республиканские марионетки становятся независимыми демократиями")
+   + "hidden_effect = { ktits_sov_voluntary_republics = yes }\n", ai=120)
+fc("r13", "Содружество республик", "p_r1", [["r12"]], [], PEACE_INDEPENDENT,
+   tip(P + "tt_republics_faction", "Создать Содружество республик и принять освобождённые республики, не состоящие в других альянсах")
+   + "hidden_effect = { ktits_sov_form_republics_alliance = yes }\n", ai=120)
 root("m1", "Мягкий коммунизм", 0, stab(5) + BAL(-10), 300)
 fc("m2", "Амнистия", "p_m1", [["m1"]], [], None, stab(5) + PAR(-10) + spirit("amnesty", "Амнистия", "Двери тюрем открыли, и выяснилось, что внутри сидели в основном соседи.", {"conscription_factor": 0.01}), ai=200)
 fc("m3", "Открытые съезды", "p_m1", [["m1"]], [], None, INT(5) + spirit("open_congress", "Открытые съезды", "Съезды теперь открыты для всех. Желающих выступать мало, желающих слушать ещё меньше.", {"political_power_gain": 0.1}), ai=200)
@@ -207,6 +235,11 @@ fc("f4", "Чистка Партии", "p_f1", [["f3"]], ["f6"], None, BAL(30) + 
 fc("f5", "Империя Русов", "p_f1", [["f4"]], [], needs("fascism", 50, P + "tt_need_fas"), "set_politics = { ruling_party = fascism elections_allowed = no }\n" + INT(10), ai=120)
 fc("f6", "Приказ о единстве", "p_f1", [["f3"]], ["f4"], None, INT(15) + spirit("unity", "Приказ о единстве", "Республикам приказано любить друг друга. Любовь проверяют на местах.", {"conscription_factor": 0.02}), ai=120)
 fc("f7", "Великий поход", "p_f1", [["f6"]], [], needs("fascism", 50, P + "tt_need_fas"), spirit("great_march", "Великий поход", "Единство, которое не пускают наружу, застаивается. Колонны выступили.", {"army_attack_factor": 0.1}) + flag(P + "great_march"), ai=120)
+fc("f10", "Проект мирового государства", "p_f1", [["f6"]], [], None, "country_event = { id = ktits_sov_world.1 }\n", ai=100)
+fc("f11", "Палата наблюдения", "p_f1", [["f10"]], [], None, spirit("world_watch", "Палата наблюдения", "Наблюдатели следят за учреждениями и друг за другом.", {"political_power_gain": 0.15, "stability_factor": -0.05}), ai=100)
+fc("f12", "Министерство правды", "p_f1", [["f10"]], [], None, "add_war_support = 0.10\n" + pp(50), ai=100)
+fc("f13", "Единый производственный план", "p_f1", [["f11"]], [], None, mil(2) + spirit("world_industry", "Единый производственный план", "Заводы выполняют распоряжения столицы.", {"industrial_capacity_factory": 0.05}), ai=100)
+fc("f14", "Постоянная мобилизация", "p_f1", [["f12"]], [], None, "army_experience = 25\n" + spirit("world_mobilization", "Постоянная мобилизация", "Каждому жителю назначено место в строю.", {"army_org_factor": 0.05}), ai=100)
 # --- Борьба с Казуальностью
 fc("a1", "Комиссия по бодрости", "anti", [], [], CASUAL, CAS(-10), ai=40)
 fc("a2", "Буфер на болотах", "anti", [["a1"]], [], CASUAL, tip(P + "tt_buffer", "Решение «Буфер на болотах» бесплатно [uncertain: связь с решением Казуалии]") + flag(P + "buffer_free"), ai=40)
@@ -215,7 +248,7 @@ fc("a4", "Глаза в тумане", "anti", [["a3"]], [], CASUAL, f"{KAZ} = {
 fc("a5", "Ударники против лени", "anti", [["a1"]], [], CASUAL, CAS(-10) + spirit("udarniki", "Ударники против лени", "Ударники выходят на смену раньше гудка. Остальные просыпаются от их песен.", {"industrial_capacity_factory": 0.05}), ai=40)
 fc("a6", "Осушение Наших Болот", "anti", [["a5"]], [], CASUAL, flag(P + "drain_bog") + tip(P + "tt_drain", "Открывает стройку «Осушение Наших Болот» [следующая фаза]"), ai=40)
 # --- Внешняя политика
-fc("x0", "Мир за окном", "ext", [["g3", "r4", "r7", "m5", "t5", "f5", "ch5"]], [], CASUAL, flag(P + "world_open"), ai=40, icon="GFX_goal_generic_improve_relations")
+fc("x0", "Мир за окном", "ext", [], [], None, flag(P + "world_open"), ai=40, icon="GFX_goal_generic_improve_relations")
 fc("x1", "Коммунизм на экспорт", "ext", [["x0"]], ["x2", "x3", "x4"], "has_government = communism", flag(P + "export_on") + tip(P + "tt_export", "Включает механику «Коммунизм на экспорт» [следующая фаза]"), ai=30)
 fc("x2", "Коммунизм в отдельной стране", "ext", [["x0"]], ["x1", "x3", "x4"], "has_government = communism", "add_war_support = 0.1\n", ai=30)
 fc("x3", "Великая Континентальная империя", "ext", [["x0"]], ["x1", "x2", "x4"], "has_government = fascism", flag(P + "continental"), ai=30)
@@ -225,13 +258,62 @@ fc("x6", "Временный союз с рейхом", "ext", [["x3"]], [], exi
 fc("x7", "Континент под Союзом", "ext", [["x6"]], [], None, claims(ASM_ST + DMK_ST, P + "tt_cont_claims", "Претензии на соседние штаты Ассамблеи и Княжества", ("asm", "dmk")) + expansion(ASM, ASM_ST, P + "tt_cont_asm_wg", "Северная Ассамблея") + expansion(DMK, DMK_ST, P + "tt_cont_dmk_wg", "Димитровское Княжество"), ai=30)
 fc("x8", "Союз с Бриттаном и Соевой Республикой", "ext", [["x4"]], [], None, OP(BRT, 40) + OP(SOYA, 40), ai=30)
 fc("x9", "Уничтожение угроз", "ext", [["x8"]], [], None, annex_wg(KAZ, P + "tt_threat_wg", "Цель войны против Казуалии [uncertain: полный список фашистских и казуальных соседей]"), ai=30)
+def diplomatic_contacts(ideology, label):
+    key = P + "tt_diplomacy_" + ideology
+    ttl(key, f"Взаимные отношения со странами того же строя ({label}): §G+10§!")
+    return (f"custom_effect_tooltip = {key}\nhidden_effect = {{\n"
+            f"    every_other_country = {{\n        limit = {{ has_government = {ideology} }}\n"
+            f"        add_opinion_modifier = {{ target = ROOT modifier = {P}op_p10 }}\n"
+            f"        ROOT = {{ add_opinion_modifier = {{ target = PREV modifier = {P}op_p10 }} }}\n"
+            f"    }}\n}}\n" + pp(25))
+for _id, _name, _ideology, _label in (
+    ("x10", "Красные посольства", "communism", "коммунизм"),
+    ("x11", "Демократические переговоры", "democratic", "демократия"),
+    ("x12", "Дипломатия державы", "fascism", "фашизм"),
+    ("x13", "Прагматичные договоры", "neutrality", "нейтралитет"),
+    ("x14", "Болотные делегации", "casuality", "Казуальность"),
+    ("x15", "Посланники покаяния", "theology", "теология"),
+):
+    fc(_id, _name, "ext", [["x0"]], [], f"has_government = {_ideology}",
+       diplomatic_contacts(_ideology, _label), ai=30, icon="GFX_goal_generic_improve_relations")
+fc("x16", "Пограничная комиссия", "ext", [["x0"]], [], None, pp(25), ai=30, icon="GFX_goal_generic_improve_relations")
+fc("x17", "Мирное сосуществование", "rub_policy", [["x16"]], ["x18"], None,
+   tip(P + "tt_peace_neighbors", "Взаимные отношения с соседями: +25")
+   + f"hidden_effect = {{ every_neighbor_country = {{ add_opinion_modifier = {{ target = ROOT modifier = {P}op_p25 }} ROOT = {{ add_opinion_modifier = {{ target = PREV modifier = {P}op_p25 }} }} }} }}\n", ai=50)
+fc("x18", "Курс присоединения", "rub_policy", [["x16"]], ["x17"], None,
+   tip(P + "tt_annex_cores", "Открывает послевоенную национализацию территорий после капитуляции стран") + flag(P + "annex_course"), ai=50)
+fc("x19", "Соседские соглашения", "rub_policy", [["x17"]], [], None, pp(50) + stab(3), ai=50)
+for _id, _title, _target, _label in (("x24", "Требование к Челябе", NT["clb"][0], "Челяба"),
+                                    ("x25", "Требование к Казуалии", KAZ, "Казуалия"),
+                                    ("x26", "Требование к Казачьей Земле", CSK, "Казачья Земля")):
+    fc(_id, _title, "rub_policy", [["x18"]], [], ultimatum_target(_target),
+       annex_wg(_target, P + "tt_annex_" + _target, "Цель войны на аннексию: " + _label), ai=30)
+# The country-capitulation hook stores country flags on the Soviet Union, so
+# surrender remains recorded after the target is annexed and no longer exists.
+CORE_TARGETS = {
+    "clb": (NT["clb"][0], owned(NT["clb"][0])),
+    "kaz": (KAZ, owned(KAZ)),
+    "csk": (CSK, owned(CSK)),
+}
+def nationalize_states(ids, key, description):
+    return tip(key, description) + "hidden_effect = {\n" + "".join(f"    {sid} = {{ add_core_of = {SOV} }}\n" for sid in sorted(set(ids))) + "}\n"
+for _id, _name, _target_key in (("x20", "Интеграция Челябы", "clb"),
+                                ("x21", "Интеграция Казуалии", "kaz"),
+                                ("x22", "Интеграция Казачьей Земли", "csk")):
+    _tag, _states = CORE_TARGETS[_target_key]
+    assert _states, (_target_key, _tag)
+    fc(_id, _name, "rub_policy", [["x18"]], [], f"has_country_flag = {P}cap_{_tag}",
+       nationalize_states(_states, P + "tt_core_" + _target_key, "Изначальные территории страны становятся национальными, независимо от владельца"), ai=40)
+fc("x23", "Интеграция кытайских претензий", "rub_policy", [["x18"], ["ry1"]], [],
+   "\n".join(f"has_country_flag = {P}cap_{tag}" for tag in KYT_TARGETS),
+   nationalize_states(KYT_ST, P + "tt_core_kyt", "Шесть претензионных штатов Кытая становятся национальными, независимо от владельца"), ai=40)
 # --- Рубежи Союза
-RX = [["x2"]]
+RX = [["x16"]]
 fc("ra1", "Претензии на Северную Ассамблею", "rub_a", RX, [], exists(ASM), claims(ASM_ST, P + "tt_asm_claims", "Претензии на 5 ближайших штатов Северной Ассамблеи; открывает решение-ультиматум", ("asm",)) + expansion(ASM, ASM_ST, P + "tt_asm_wg", "Северная Ассамблея") + OP(ASM, -30), ai=30)
 fc("ra2", "Отторжение окраин", "rub_a", [["ra1"]], [], None, flag(P + "asm_expansion"), ai=30)
 fc("ra3", "Освоение окраин", "rub_a", [["ra2"]], [], None, civ(1) + infra(1), ai=30)
 fc("rd1", "Взгляд за хребет", "rub_d", RX, [], exists(DMK), OP(DMK, -20) + "add_war_support = 0.03\n" + claims(DMK_ST, P + "tt_dmk_claims", "Претензии на 5 прикуштунских штатов Княжества; открывает решение-ультиматум", ("dmk",)) + expansion(DMK, DMK_ST, P + "tt_dmk_wg", "Димитровское Княжество"), ai=30)
-fc("rd2", "Урок Княжеству", "rub_d", [["rd1"], ["rc2"], ["rc4"]], [], None, flag(P + "dmk_expansion"), ai=30)
+fc("rd2", "Урок Княжеству", "rub_d", [["rd1"], ["rc2", "rc4"]], [], None, flag(P + "dmk_expansion"), ai=30)
 fc("rc0", "Казачий вопрос", "rub_c", RX, [], exists(CSK), OP(CSK, 10), ai=30)
 csk_aid = f"country_exists = {CSK} NOT = {{ has_war_with = {CSK} }} {CSK} = {{ any_owned_state = {{ is_controlled_by = PREV }} }}"
 fc("rc1", "Помощь без обязательств", "rub_c", [["rc0"]], ["rc3"], csk_aid,
@@ -243,7 +325,7 @@ fc("rc2", "Станичные поставки", "rub_c", [["rc1"]], [], None,
    + f"hidden_effect = {{ {CSK} = {{ if = {{ limit = {{ has_completed_focus = ktits_csk_supply_route NOT = {{ has_war_with = {SOV} }} }} ktits_csk_station_supply = yes }} }} }}\n", ai=30)
 fc("rc3", "Давление на Казачью Землю", "rub_c", [["rc0"]], ["rc1"], None, OP(CSK, -40), ai=30)
 fc("rc4", "Ультиматум присоединения", "rub_c", [["rc3"]], [], None, ev(CSK, 10, P + "tt_ultimatum", "Событие Казачьей Земли: стать марионеткой Союза или получить войну"), ai=30)
-fc("rk1", "Карантин на юге", "rub_k", RX, [], CASUAL, CAS(-1) + tip(P + "tt_quarantine", "Укрепления на границе с Казуалией +1 [uncertain: массовая стройка укреплений]"), ai=30)
+fc("rk1", "Карантин на юге", "rub_k", RX, [], None, CAS(-1) + tip(P + "tt_quarantine", "Укрепления на границе с Казуалией +1 [uncertain: массовая стройка укреплений]"), ai=30)
 fc("rk2", "Конец Ставки", "rub_k", [["rk1"]], [], exists(KAZ), annex_wg(KAZ, P + "tt_kaz_wg", "Цель войны (аннексия) против Казуалии"), ai=30)
 fc("ry1", "Претензии на север Кытая", "rub_y", RX, [], "OR = { " + " ".join(exists(t) for t in KYT_TARGETS) + " }", claims(KYT_ST, P + "tt_kyt_claims", "Претензии на 6 самых северных штатов Кытая; открывает решение-ультиматум", ("kyt",)) + "".join(expansion(t, ids, P + "tt_kyt_wg_" + t, "Север Кытая") + f"if = {{ limit = {{ country_exists = {t} }}\n" + OP(t, -30) + "}\n" for t, ids in KYT_TARGETS.items()), ai=30)
 fc("ry2", "Северные провинции", "rub_y", [["ry1"]], [], None, flag(P + "kyt_expansion"), ai=30)
@@ -297,7 +379,47 @@ fc("eb3", "Общие железнодорожные тарифы", "rescue", [[
 fc("eb4", "Спасательный фонд", "rescue", [["eb2"]], [], None, pp(50) + civ(3), ai=80)
 fc("eb5", "Выкуп долгов республик", "rescue", [["eb3"]], [], None, OPK(25, P + "tt_debts", "Отношения со всеми республиками: §G+25§!"), ai=80)
 fc("eb6", "Хозяйственная дипломатия", "rescue", [["eb4"], ["eb5"]], [], None, OPK(40, P + "tt_econ_dip", "Отношения со всеми республиками: §G+40§!"), ai=80)
+# Continuations of each political path (docs/focuses/Soviet-Union-Focus-Tree.md).
+fc("g4", "Открытые редакции", "p_u1", [["g3"]], [], None, stab(3), ai=100)
+fc("g5", "Договор о свободной печати", "p_u1", [["g4"]], [], None, pp(75), ai=100)
+fc("r8", "Совет республик", "p_r1", [["r4"]], [], None, INT(5), ai=100)
+fc("r9", "Общие полномочия", "p_r1", [["r8"]], [], None, infra(1), ai=100)
+fc("m6", "Голоса заводов", "p_m1", [["m5"]], [], None, stab(3), ai=100)
+fc("m7", "Коллективный план", "p_m1", [["m6"]], [], None, civ(1), ai=100)
+fc("t6", "Единая отчётность", "p_t1", [["t5"]], [], None, INT(5) + stab(-2), ai=100)
+fc("t7", "План без возражений", "p_t1", [["t6"]], [], None, civ(1), ai=100)
+fc("k9", "Спокойные границы", "p_k1", [["k6"]], [], None, stab(3), ai=100)
+fc("k10", "Собственная ставка", "p_k1", [["k8"]], [], None, pp(75), ai=100)
+fc("ch10", "Хранители костей", "church", [["ch5"]], [], None, REP(5), ai=100)
+fc("ch11", "Паломничество к находке", "church", [["ch10"]], [], None, stab(3) + REP(5), ai=100)
+fc("f8", "Имперская канцелярия", "p_f1", [["f5"]], [], None, pp(75), ai=100)
+fc("f9", "Служба державе", "p_f1", [["f8"]], [], None, "army_experience = 25\n", ai=100)
+# Every path receives exactly as many new focuses as it had before this extension.
+_path_counts = {branch: sum(1 for f in F if f[2] == branch) for branch in POLITICAL}
+assert all(len(POLITICAL[branch]) == count for branch, count in _path_counts.items()), _path_counts
+_political_rewards = {
+    "pp": lambda: pp(35), "stab": lambda: stab(2), "war": lambda: "add_war_support = 0.03\n",
+    "integrity": lambda: INT(3), "army": lambda: "army_experience = 10\n", "repent": lambda: REP(3),
+    "infra": lambda: infra(1), "civ": lambda: civ(1),
+    "research": lambda: "add_tech_bonus = { name = ktits_sov_political_industry bonus = 0.25 uses = 1 category = industry }\n",
+}
+for _branch, _rows in POLITICAL.items():
+    for _id, _parent, _title, _desc, _reward in _rows:
+        fc(_id, _title, _branch, [[_parent]], [], None, _political_rewards[_reward](), ai=80)
 F = [f for f in F if f]
+# Vanilla AI strategy weights: do not open another front while already at war;
+# avoid a target estimated more than 25% stronger even while at peace.
+_ai_targets = sorted(EXP_TARGETS | {ASM, KYT, DMK, CSK, KAZ, MAGNOLIA, KHANGAR})
+_ai = ""
+for _tag in _ai_targets:
+    _ai += (f"ktits_sov_war_busy_{_tag} = {{\n    allowed = {{ original_tag = {SOV} }}\n"
+            f"    enable = {{ has_war = yes }}\n    abort = {{ has_war = no }}\n"
+            f"    ai_strategy = {{ type = declare_war id = {_tag} value = -2000 }}\n}}\n\n"
+            f"ktits_sov_war_strong_{_tag} = {{\n    allowed = {{ original_tag = {SOV} }}\n"
+            f"    enable = {{ country_exists = {_tag} {_tag} = {{ strength_ratio = {{ tag = {SOV} ratio > 1.25 }} }} }}\n"
+            f"    abort = {{ OR = {{ NOT = {{ country_exists = {_tag} }} {_tag} = {{ strength_ratio = {{ tag = {SOV} ratio < 1.15 }} }} }} }}\n"
+            f"    ai_strategy = {{ type = declare_war id = {_tag} value = -1000 }}\n}}\n\n")
+w("common/ai_strategy/ktits_soviet_wars.txt", _ai)
 # author's rule 2026-11-20: the focus "Бессонные ночи" (p0) is the first and obligatory: every focus without prerequisites needs it
 F = [f if f[0] == "p0" or f[3] else (f[0], f[1], f[2], [["p0"]], f[4], f[5], f[6], f[7], f[8], f[9]) for f in F]
 # mutual exclusivity must be written on both focuses (the game logs an error otherwise)
@@ -310,7 +432,7 @@ assert len(FIDS) == len(F)
 
 # ---------------- layout ----------------
 BRANCH_ORDER = ("p_u1", "church", "p_r1", "p_m1", "para", "p_t1", "p_k1", "p_f1", "anti",
-                "ext", "rub_a", "rub_d", "rub_c", "rub_k", "rub_y", "rub_f", "rub_g",
+                "ext", "rub_a", "rub_d", "rub_c", "rub_policy", "rub_k", "rub_y", "rub_f", "rub_g",
                 "rub_m", "rub_h", "rub_s", "rescue", "eco", "army")
 byid = {f[0]: f for f in F}
 depth = {}
@@ -320,7 +442,7 @@ def dep(i):
     depth[i] = 0 if not ps else 1 + max(dep(p) for p in ps)
     return depth[i]
 for i in byid: dep(i)
-cursor, POS, starts = {}, {}, {}
+cursor, POS, starts, ends = {}, {}, {}, {}
 offset = 0
 for br in BRANCH_ORDER:
     members = [f for f in F if f[2] == br and f[0] != "p0"]
@@ -333,6 +455,7 @@ for br in BRANCH_ORDER:
         i = f[0]
         k = (br, depth[i]); n = cursor.get(k, 0); cursor[k] = n + 1
         POS[i] = (offset + 2 * n, depth[i])
+    ends[br] = offset + 2 * width
     offset += 2 * width + 2
 # Centre the common roots over their descendants without moving any branch.
 cong_x = (starts["p_u1"] + starts["p_f1"]) // 4 * 2
@@ -340,6 +463,31 @@ while any(y == depth["cong"] and abs(x - cong_x) < 2 for x, y in POS.values()):
     cong_x += 2
 POS["cong"] = (cong_x, depth["cong"])
 POS["p0"] = (starts["para"] + 4, depth["p0"])
+# Centre the claims hub first, then the diplomatic root above its immediate branches.
+for _hub in ("x16", "x0"):
+    _children = [i for i, f in byid.items() if any(_hub in group for group in f[3])]
+    _row = depth[_hub]
+    _target = round(sum(POS[i][0] for i in _children) / len(_children))
+    _occupied = [x for i, (x, y) in POS.items() if i != _hub and y == _row]
+    for _x in sorted(range(offset + 1), key=lambda x: (abs(x - _target), x)):
+        if all(abs(_x - other) >= 2 for other in _occupied):
+            POS[_hub] = (_x, _row)
+            break
+# New side branches are placed near their parent within their own allocated
+# column block, without displacing existing focuses or crossing another block.
+_new_ids = {row[0] for rows in POLITICAL.values() for row in rows} | {f"x{i}" for i in range(17, 27)}
+for _id in sorted(_new_ids, key=lambda x: (depth[x], x)):
+    _f = byid[_id]
+    _parents = [p for group in _f[3] for p in group]
+    if not _parents:
+        continue
+    _row = depth[_id]
+    _target = round(sum(POS[p][0] for p in _parents) / len(_parents))
+    _occupied = [x for other, (x, row) in POS.items() if other != _id and row == _row]
+    for _x in sorted(range(starts[_f[2]], ends[_f[2]]), key=lambda x: (abs(x - _target), x)):
+        if all(abs(_x - other) >= 2 for other in _occupied):
+            POS[_id] = (_x, _row)
+            break
 # Place converging focuses between their prerequisite branches when the row has room.
 for i, _, _, groups, *_ in sorted(F, key=lambda item: depth[item[0]]):
     parents = [parent for group in groups for parent in group]
@@ -369,6 +517,7 @@ PATH_FILTERS = {
 }
 PATH_FILTERS["church"] = PATH_FILTERS["p_u1"]
 filter_defs = {suffix: (name, texture) for suffix, name, texture in PATH_FILTERS.values()}
+filter_defs["DIPLOMACY"] = ("Внешняя дипломатия", "territory_icon.dds")
 out = "search_filter_prios = {\n" + "".join(
     f"    FOCUS_FILTER_KTITS_SOV_{suffix} = {950 - n}\n" for n, suffix in enumerate(filter_defs)
 ) + "}\n\n"
@@ -380,7 +529,7 @@ for suffix, (name, texture) in filter_defs.items():
     gfx_filters += (f'    spriteType = {{ name = "GFX_FOCUS_FILTER_KTITS_SOV_{suffix}" '
                     f'textureFile = "gfx/interface/focusview/filter/{texture}" }}\n')
 w("interface/ktits_soviet_focus_filters.gfx", gfx_filters + "}\n")
-AIPF = {"ps": ("DEFAULT", "HISTORICAL", "REFORMS"), "ph": ("HARD_COMM",), "pa": ("FASCISM",), "pz": ("UNTHINKABLE", "CASUAL")}   # the AI takes only the personality focus of its path
+AIPF = {"ps": ("DEFAULT", "HISTORICAL", "REFORMS", "REPUBLICS"), "ph": ("HARD_COMM",), "pa": ("FASCISM",), "pz": ("UNTHINKABLE", "CASUAL")}   # the AI takes only the personality focus of its path
 RULE = {"m1": "HISTORICAL", "r1": "REFORMS", "t1": "HARD_COMM", "u1": "UNTHINKABLE", "f1": "FASCISM", "k1": "CASUAL"}
 for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
     nm, (days, desc) = dd(key)
@@ -391,6 +540,8 @@ for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
     filters = {flt}
     if br in PATH_FILTERS:
         filters.add("FOCUS_FILTER_KTITS_SOV_" + PATH_FILTERS[br][0])
+    if br == "ext" or br.startswith("rub_"):
+        filters.add("FOCUS_FILTER_KTITS_SOV_DIPLOMACY")
     if "add_stability" in rew: filters.add("FOCUS_FILTER_STABILITY")
     if "add_war_support" in rew: filters.add("FOCUS_FILTER_WAR_SUPPORT")
     if "add_tech_bonus" in rew or "add_doctrine_cost_reduction" in rew: filters.add("FOCUS_FILTER_RESEARCH")
@@ -404,8 +555,22 @@ for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
         ok = " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in AIPF[i])
         s += f"            modifier = {{\n                factor = 0\n                NOT = {{ OR = {{ {ok} }} }}\n            }}\n"
     if i in RULE:
-        ok = " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in ("DEFAULT", RULE[i]))
-        s += f"            modifier = {{\n                factor = 0\n                NOT = {{ OR = {{ {ok} }} }}\n            }}\n"
+        options = ("DEFAULT", RULE[i], "REPUBLICS") if i == "r1" else ("DEFAULT", RULE[i])
+        ok = " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in options)
+        compatible = {"soft": ("DEFAULT", "HISTORICAL", "REFORMS", "REPUBLICS"),
+                      "hard": ("DEFAULT", "HARD_COMM"), "auto": ("DEFAULT", "FASCISM"),
+                      "schizo": ("DEFAULT", "UNTHINKABLE", "CASUAL")}[PATH_PERSONALITY[i]]
+        possible = " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in compatible)
+        # A different personality can win randomly; let AI choose an available path instead of deadlocking.
+        fallback = f"AND = {{ has_idea = {P}sp_pw_{PATH_PERSONALITY[i]} NOT = {{ OR = {{ {possible} }} }} }}"
+        s += f"            modifier = {{\n                factor = 0\n                NOT = {{ OR = {{ {ok} {fallback} }} }}\n            }}\n"
+    if i in {"r7", "r10"}:
+        chosen = "REPUBLICS" if i == "r10" else "REFORMS"
+        fallback = ("NOT = { OR = { has_game_rule = { rule = ktits_mak_paths option = REFORMS } "
+                    "has_game_rule = { rule = ktits_mak_paths option = REPUBLICS } } }") if i == "r7" else ""
+        s += (f"            modifier = {{ factor = 0 NOT = {{ OR = {{ "
+              f"has_game_rule = {{ rule = ktits_mak_paths option = DEFAULT }} "
+              f"has_game_rule = {{ rule = ktits_mak_paths option = {chosen} }} {fallback} }} }} }}\n")
     s += "        }\n"
     s += f"        completion_reward = {{\n            hidden_effect = {{ if = {{ limit = {{ has_global_flag = ktits_debug }} log = \"KTITS:FOC:[THIS.GetTag]:DONE {fid(i)} integrity=[?{P}integrity]\" }} }}\n"
     if i in {"x0", "x3", "ra2", "rd2", "ry2"}:
@@ -496,14 +661,18 @@ w("common/opinion_modifiers/ktits_soviet_opinion.txt", "opinion_modifiers = {\n"
 for v in OPS:
     add(f"{P}op_p{v}", "Дружеский жест Союза"); add(f"{P}op_m{v}", "Давление Союза")
 w("common/scripted_triggers/ktits_soviet_triggers.txt", f"ktits_is_soviet = {{\n    original_tag = {SOV}\n}}\n")
+_path_cleanup = "".join(f"    if = {{ limit = {{ has_government = {ideology} has_idea = {P}sp_path_{ideology} }} remove_ideas = {P}sp_path_{ideology} }}\n" for ideology in PATH_SUPPORT)
 w("common/scripted_effects/ktits_soviet_effects.txt",
   "# scope = Soviet Union at the start of the game: laws (partial mobilisation = partial_economic_mobilisation [INVENTED: the closest law], limited conscription), variables of the scales\n"
   f"ktits_sov_start = {{\n    add_ideas = partial_economic_mobilisation\n    add_ideas = limited_conscription\n"
   f"    set_variable = {{ var = {P}integrity value = 70 }}\n    set_variable = {{ var = {P}paranoia value = 20 }}\n    set_power_balance = {{ id = ktits_sov_power_balance left_side = ktits_sov_party_side right_side = ktits_sov_pimenov_side set_value = 0.2 }}\n"
   f"    set_variable = {{ var = {P}p_auto value = 20 }}\n    set_variable = {{ var = {P}p_soft value = 20 }}\n    set_variable = {{ var = {P}p_hard value = 20 }}\n    set_variable = {{ var = {P}p_schizo value = 20 }}\n"
-  f"    set_variable = {{ var = {P}repent value = 0 }}\n}}\n")
+  f"    set_variable = {{ var = {P}repent value = 0 }}\n}}\n\n"
+  f"{P}path_support_check = {{\n" + _path_cleanup + "}\n")
+_cap_tags = sorted({tag for tag, _states in CORE_TARGETS.values()} | set(KYT_TARGETS))
+_cap_record = "".join(f"            if = {{ limit = {{ original_tag = {tag} country_exists = {SOV} }} {SOV} = {{ set_country_flag = {P}cap_{tag} }} }}\n" for tag in _cap_tags)
 w("common/on_actions/ktits_soviet_on_actions.txt",
-  "on_actions = {\n    on_startup = {\n        effect = {\n            every_country = {\n                limit = { ktits_is_soviet = yes }\n                ktits_sov_start = yes\n                country_event = { id = ktits_soviet.1 }\n            }\n        }\n    }\n}\n")
+  "on_actions = {\n    on_startup = {\n        effect = {\n            every_country = {\n                limit = { ktits_is_soviet = yes }\n                ktits_sov_start = yes\n                country_event = { id = ktits_soviet.1 }\n            }\n        }\n    }\n    on_ruling_party_change = {\n        effect = {\n            if = { limit = { ktits_is_soviet = yes } ktits_sov_path_support_check = yes }\n        }\n    }\n    on_capitulation = {\n        effect = {\n" + _cap_record + "        }\n    }\n    on_daily_MAK = { effect = { ktits_sov_path_support_check = yes } }\n}\n")
 
 # ---------------- events ----------------
 ENV = {1: ("Десять лет после победы", "Гражданская война закончилась десять лет назад: царисты сдались не врагам, а усталости, и Ваньград давно перестал украшать площади флагами победы. Но Генсек Ваня Пименов так и не поверил в мир. Он до сих пор видит врагов и соперников в каждом коридоре, проверяет подписи под указами и не спит по ночам: за дверью шепчутся, а в протоколах всё сходится слишком гладко. Республики говорят на своих языках, Партия считает потери, а Казуалия на юге зевает так, что слышно на границе. Пока Генсек не успокоится, ни один курс выбрать невозможно.", "Созвать съезд"),
@@ -562,9 +731,28 @@ for eid, (t_, d_, a_) in ENV.items():
         evt += event_option(eid, "b", 100 - weight, REJ[eid], guard=concern)
     evt += "}\n\n"
 w("events/ktits_soviet_events.txt", "add_namespace = ktits_soviet\n\n" + evt)
+add("ktits_sov_world.1.t", "Провозглашение Мирового государства")
+add("ktits_sov_world.1.d", "Приказ о единстве больше не ограничивается республиками Союза. Ваньград объявляет, что однажды всему миру предстоит жить по единому закону. Учреждения готовят систему надзора, газеты получают общую редакцию, а правительство провозглашает Мировое государство.")
+add("ktits_sov_world.1.a", "Единый порядок для всего мира")
+w("events/ktits_sov_world_events.txt", """add_namespace = ktits_sov_world
+country_event = {
+    id = ktits_sov_world.1
+    title = ktits_sov_world.1.t
+    desc = ktits_sov_world.1.d
+    picture = GFX_report_event_generic_factory
+    is_triggered_only = yes
+    fire_only_once = yes
+    option = {
+        name = ktits_sov_world.1.a
+        set_politics = { ruling_party = fascism elections_allowed = no }
+        set_cosmetic_tag = ktits_sov_world
+        set_country_flag = ktits_sov_world_state
+    }
+}
+""")
 
 # ---------------- game rule ktits_mak_paths ----------------
-OPTS = [("HISTORICAL", "Исторический путь", "Мягкий коммунизм."), ("REFORMS", "Политические реформы", "Путь мягких реформ."), ("HARD_COMM", "Тоталитарный коммунизм", "Путь жёсткого коммунизма."),
+OPTS = [("HISTORICAL", "Исторический путь", "Мягкий коммунизм."), ("REFORMS", "Политические реформы", "Путь мягких реформ."), ("REPUBLICS", "Содружество республик", "Демократический роспуск Союза и альянс независимых республик."), ("HARD_COMM", "Тоталитарный коммунизм", "Путь жёсткого коммунизма."),
         ("UNTHINKABLE", "Немыслимый вариант", "Курс на смену идеологии: теология или гласность."), ("FASCISM", "Фашистский путь", "Империя Русов."), ("CASUAL", "Казуальный путь", "Союз идёт к Казуальности.")]
 rule = 'ktits_mak_paths = {\n    name = "KTITS_RULE_MAK_PATHS"\n    group = "RULE_GROUP_AI_BEHAVIOR"\n    default = {\n        name = DEFAULT\n        text = "KTITS_RULE_OPT_MAK_PATHS_DEFAULT"\n        desc = "KTITS_RULE_OPT_MAK_PATHS_DEFAULT_DESC"\n    }\n'
 for n_, r_, d_ in OPTS:

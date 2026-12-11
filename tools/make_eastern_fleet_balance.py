@@ -16,12 +16,12 @@ AFR_INDUSTRY = {
 }
 BLACK_DOCKYARDS = {646: 4, 647: 4, 651: 5, 659: 2}
 
-# Japan's 1936 order of battle in Operation Postern 1.19.4.1.
+# Black Republic: second-largest fleet, behind Brittan.
 BLACK_SHIPS = {
-    False: {"destroyer": 91, "submarine": 48, "light_cruiser": 19,
-            "heavy_cruiser": 16, "battleship": 9, "carrier": 3},
-    True: {"destroyer": 94, "submarine": 52, "light_cruiser": 21,
-           "heavy_cruiser": 14, "battleship": 6, "battle_cruiser": 3, "carrier": 4},
+    False: {"destroyer": 48, "submarine": 25, "light_cruiser": 10,
+            "heavy_cruiser": 7, "battleship": 4, "carrier": 1},
+    True: {"destroyer": 47, "submarine": 25, "light_cruiser": 10,
+           "heavy_cruiser": 7, "battleship": 4, "battle_cruiser": 1, "carrier": 1},
 }
 AFR_SHIPS = {"destroyer": 12, "submarine": 3, "light_cruiser": 3, "battleship": 1}
 EXTRA_CLASSES = {
@@ -46,6 +46,7 @@ def force_counts(text):
 
 def variants(text, tag):
     text = re.sub(rf"(?ms)^{BEGIN}\n.*?^{END}\n?", "", text)
+    text = re.sub(r"\n{3,}(?=# BEGIN KTITS MAJOR FORCES)", "\n\n", text)
     designer, legacy = [], []
     for role, (hull, equipment, code, modules) in EXTRA_CLASSES.items():
         name = f"{tag} {code}"
@@ -129,7 +130,7 @@ def build(mod):
         if tag == black:
             patch(history, lambda text: variants(text, tag))
     print("Eastern industry and fleets: AFR 19 ships/6 civilian factories/4 military factories/1 dockyard; "
-          f"{black} 194 designer or 186 legacy ships/15 dockyards")
+          f"{black} 95 ships/15 dockyards")
 
 
 if __name__ == "__main__":

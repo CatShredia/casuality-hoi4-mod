@@ -16,7 +16,7 @@ import kytai_irakut_data as KID
 from musi_enclave_data import CUTS
 from make_country_focus_trees import (
     BASE_ROOTS, COUNTRY_ROOTS, KYT_ROOTS, LOCAL_POLITICS_CONTINUOUS_Y, LOCAL_POLITICS_SHARED_ROOTS,
-    LOCAL_POLITICS_TAGS, REGIONAL_ROOT, original_focus_view,
+    LOCAL_POLITICS_TAGS, NATIONAL_ONLY_TAGS, REGIONAL_ROOT, original_focus_view,
 )
 from brittan_focus_layout import CONTINUOUS_Y as BRITTAN_CONTINUOUS_Y
 from fix_vanilla_leftovers import parse as parse_air_history
@@ -25,6 +25,7 @@ from make_naval_ai import LANDING_TASKFORCE, WAR_AI_DEFINES
 from make_major_forces import ARMOR, MAJOR_LORE, MOUNTAIN, SHIP_CLASSES
 import make_saraykum_balance as SRK
 import make_eastern_fleet_balance as EAST
+import rebalance_major_powers as BALANCE
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mod", default=L.DEFAULT_MOD)
@@ -248,6 +249,48 @@ check(not major_land_issues, "Major powers: deployed armour and special forces i
       f"Major powers: specialization missing in {major_land_issues}")
 check(not major_naval_issues, "Major powers: mixed fleets in both naval OOBs",
       f"Major powers: classes missing in {major_naval_issues}")
+balance_errors = []
+for lore, expected in BALANCE.INDUSTRY.items():
+    tag = next(tag for tag, country in tag2lore.items() if country == lore)
+    totals = collections.Counter()
+    for sid, state in states.items():
+        if state["owner"] != tag:
+            continue
+        content = Path(state["file"]).read_text(encoding="utf-8-sig")
+        node = EAST.state_factories(content)
+        if node:
+            body = BALANCE.direct_scalars(content[node[2] + 1:node[3] - 1])
+            for key, amount in re.findall(r"(?m)^\s*(industrial_complex|arms_factory|dockyard)\s*=\s*(\d+)", body):
+                totals[key] += int(amount)
+    actual = tuple(totals[key] for key in BALANCE.KEYS)
+    if actual != expected:
+        balance_errors.append((lore, "industry", actual, expected))
+for lore, expected in BALANCE.ARMIES.items():
+    tag = next(tag for tag, country in tag2lore.items() if country == lore)
+    history, = (M / "history/countries").glob(f"{tag} - *.txt")
+    for stem in set(re.findall(r'\b(?:set_oob|oob)\s*=\s*"([^\"]+)"', history.read_text(encoding="utf-8-sig"))):
+        content = (M / "history/units" / (stem + ".txt")).read_text(encoding="utf-8-sig")
+        actual = sum(1 for n in parse_air_history(content) if n[0] == "division" and n[4] == "units")
+        if actual != expected:
+            balance_errors.append((lore, stem, actual, expected))
+for lore, expected in BALANCE.FLEETS.items():
+    tag = next(tag for tag, country in tag2lore.items() if country == lore)
+    history, = (M / "history/countries").glob(f"{tag} - *.txt")
+    for stem in set(re.findall(r'\bset_naval_oob\s*=\s*"([^\"]+)"', history.read_text(encoding="utf-8-sig"))):
+        content = (M / "history/units" / (stem + ".txt")).read_text(encoding="utf-8-sig")
+        if EAST.force_counts(content) != expected:
+            balance_errors.append((lore, stem, EAST.force_counts(content), expected))
+for sid, expected in BALANCE.RESOURCES.items():
+    state = states[sid]
+    content = Path(state["file"]).read_text(encoding="utf-8-sig")
+    resource = next((n for n in parse_air_history(content) if n[0] == "resources" and n[5] == 1), None)
+    body = content[resource[2]:resource[3]] if resource else ""
+    for key, amount in expected.items():
+        value = re.search(rf"\b{key}\s*=\s*(\d+)", body)
+        if not value or int(value[1]) != amount:
+            balance_errors.append((sid, key, value[1] if value else None, amount))
+check(not balance_errors, "Major powers: industry, forces and strategic deposits match the balance",
+      f"Major powers: incorrect balance {balance_errors[:12]}")
 for tag, plan in (("AFR", EAST.AFR_INDUSTRY),
                   (next(tag for tag, lore in tag2lore.items() if lore == "BLK"),
                    {sid: {"dockyard": amount} for sid, amount in EAST.BLACK_DOCKYARDS.items()})):
@@ -492,7 +535,7 @@ all_foc = re.findall(r"(?m)^\tfocus = \{\r?\n\t\tid = (\w+)", gen)
 check(all_foc and all(i.startswith("ktits_") for i in all_foc) and "id = generic_focus" in gen and "initial_show_position" in gen,
       f"generic tree: {len(all_foc)} focuses, all ours (vanilla generic focuses removed), header generic_focus kept", f"generic tree: foreign focuses {[i for i in all_foc if not i.startswith('ktits_')][:5]}")
 generic_layout = re.sub(
-    r"(?ms)^# BEGIN KTITS (DMITROV|COSSACK|CHELYABA|TRAVINNAYA) FOCUSES\r?\n.*?^# END KTITS \1 FOCUSES\r?\n", "", gen
+    r"(?ms)^# BEGIN KTITS (DMITROV|COSSACK|CHELYABA|TRAVINNAYA|SOY|TMR|FDP) FOCUSES\r?\n.*?^# END KTITS \1 FOCUSES\r?\n", "", gen
 )
 gx = [int(x) for x in re.findall(r"(?m)^\t\tx = (-?\d+)\r?$", generic_layout)]
 check(gx and min(gx) == 0 and max(gx) <= 130, f"generic tree: x range {min(gx) if gx else '?'}..{max(gx) if gx else '?'} (starts at 0, branches shifted left)", "generic tree: x range wrong (must start at 0 and end by 130)")
@@ -826,12 +869,12 @@ check(tt_found == {"democratic": 0.40, "theology": 0.35, "neutrality": 0.30, "fa
 # decisions: found, request, invite, course, 7 cooperation; name and lore text in ru and en; category description by ideology
 al_dec = re.findall(r"(?m)^\t(ktits_ally_\w+) = [{]", a_dc)
 miss_d = [k for k in al_dec for lg in (al_ru, al_en) if not lg.get(k, "").strip() or not lg.get(k + "_desc", "").strip()]
-check(len(al_dec) == 10 and not miss_d and "ktits_ally_found" not in al_dec and "ktits_ally_invite" not in al_dec and {"ktits_ally_request", "ktits_ally_course", "ktits_ally_leave"} <= set(al_dec), f"alliances: {len(al_dec)} decisions have ru/en name and description", f"alliances: decisions {len(al_dec)} / loc missing {miss_d[:4]}")
+check(len(al_dec) == 8 and not miss_d and not {"ktits_ally_found", "ktits_ally_invite", "ktits_ally_request", "ktits_ally_leave"} & set(al_dec) and "ktits_ally_course" in al_dec, f"alliances: {len(al_dec)} decisions have ru/en name and description", f"alliances: decisions {len(al_dec)} / loc missing {miss_d[:4]}")
 check(all(f"ktits_ally_lead_{g} = yes" in al_txt["common/scripted_localisation/ktits_alliance_loc.txt"] and al_ru.get(f"ktits_ally_desc_{g}") == AL.CAT_TXT[g] for g in AL.GROUPS)
       and "[GetKtitsAllyDesc]" in al_ru.get("ktits_alliance_category_desc", "") and "ktits_alliance_category = {" in al_txt["common/decisions/categories/ktits_alliance_categories.txt"],
       "alliances: category \"Альянс\" (visible to all) shows the text of the alliance ideology through scripted localisation (6 texts + fallback)", "alliances: category description by ideology missing")
 # eternal neutrality (author's rule): spirit for Figaria and Ledyshka, blocks founding / request / invitation; join, leave, refusal events
-neu_ok = "ktits_eternal_neutrality = {" in (M / "common/ideas/ktits_neutrality_ideas.txt").read_text(encoding="utf-8") and a_ef.count("add_ideas = ktits_eternal_neutrality") == len(AL.NEUTRAL_LORE) and (a_dc.count("ktits_ally_barred = yes") + a_tr.count("ktits_ally_barred = yes")) >= 3 and "ktits_ally_barred = yes" in a_ef and "has_idea = ktits_eternal_neutrality" not in a_dc
+neu_ok = "ktits_eternal_neutrality = {" in (M / "common/ideas/ktits_neutrality_ideas.txt").read_text(encoding="utf-8") and a_ef.count("add_ideas = ktits_eternal_neutrality") == len(AL.NEUTRAL_LORE) and "ktits_ally_barred = yes" in a_tr and "ktits_ally_barred = yes" in AL.DIPLO["DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER"] and "ktits_ally_barred = yes" in AL.DIPLO["DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER"] and "ktits_ally_barred = yes" in a_ef and "has_idea = ktits_eternal_neutrality" not in a_dc
 neu_ok = neu_ok and all(f"id = ktits_alliance.{n}" in a_ev for n in (8, 9, 11, 12)) and "ktits_ally_insult" not in a_ev and not (M / "common/opinion_modifiers/ktits_alliance_opinion.txt").exists()
 check(neu_ok, "alliances: eternal neutrality (Figaria, Ledyshka, Aidalia) blocks alliances; events: joined, left, expelled (the refusal events went away with the own invitation)", "alliances: neutrality or join/leave events missing")
 # events: loc per ideology for the four events, every desc block, options
@@ -952,9 +995,9 @@ def dblk(k):
     m_ = re.search(r"(?m)^\s*" + k + r" = [{][\s\S]*?\n[}]", dip)
     return m_.group(0) if m_ else ""
 check("every_subject_country" in sync and "add_to_faction" in sync and "leave_faction = yes" in sync and "ktits_ally_sync_subjects = yes" in a_ef.split("ktits_ally_monthly = {")[1] and "ktits_ally_sync_subjects = yes" in st_ef
-      and "always = no" in dblk("DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER") and "ktits_ally_tension_ok = yes" in dblk("DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER") and "is_subject = yes" in dblk("DIPLOMACY_LEAVE_FACTION_ENABLE_TRIGGER") and "is_subject = yes" in dblk("DIPLOMACY_KICK_FROM_FACTION_ENABLE_TRIGGER")
+      and "ktits_ally_barred = yes" in dblk("DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER") and "ktits_ally_tension_ok = yes" in dblk("DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER") and "ktits_ally_leave_by_decision" not in dblk("DIPLOMACY_LEAVE_FACTION_ENABLE_TRIGGER") and "is_subject = yes" in dblk("DIPLOMACY_LEAVE_FACTION_ENABLE_TRIGGER") and "is_subject = yes" in dblk("DIPLOMACY_KICK_FROM_FACTION_ENABLE_TRIGGER")
       and all(al_ru.get(k) for k in ("ktits_ally_diplo_blocked", "ktits_ally_puppet_leave", "ktits_ally_puppet_kick")),
-      "alliances: puppets follow the overlord's alliance (monthly + start), cannot leave or be expelled; vanilla 'join faction' (request) is blocked, 'offer join' has our conditions", "alliances: puppet sync or vanilla diplomacy block missing")
+      "alliances: puppets follow the overlord; native join, invitation and leave actions are enabled", "alliances: puppet sync or vanilla diplomacy conditions missing")
 tpl_vis = [m_.group(0) for p_ in (M / "common/factions/templates").glob("*.txt") if p_.name != "ktits_alliance_templates.txt" for m_ in re.finditer(r"(?m)^[ \t]*visible\s*=\s*[{][^}]*[}]", p_.read_text(encoding="utf-8-sig"))]
 check(tpl_vis and all("always = no" in v_ and "always = yes" not in v_ for v_ in tpl_vis), f"alliances: all {len(tpl_vis)} vanilla faction templates are invisible (the 'create faction' list holds only ours)", "alliances: a faction template is still visible")
 # cooperation scale: monthly sources of the doc (+1 per member, +2 common war, -1 idle, -5 lost member), decisions' deltas
@@ -1344,7 +1387,16 @@ _sf = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-s
 _sx = [int(x) for x in re.findall(r"(?m)^		x = (\d+)$", _sf)]
 _sids = re.findall(r"(?m)^		id = (ktits_sov_\w+)$", _sf)
 _sev = (M / "events/ktits_soviet_events.txt").read_text(encoding="utf-8-sig")
-check(len(_sids) == 116 and len(set(_sids)) == 116 and all(f"focus = {i_}" in _sf or True for i_ in _sids[:1]) and all(f"ktits_soviet.{i_}" in _sev for i_ in (1, 60, 61, 62)) and "transfer_state = 315" in _sev and "transfer_state = 407" in _sev and "ktits_mak_paths" in (M / "common/game_rules/ktits_mak_paths_rules.txt").read_text(encoding="utf-8-sig"), f"soviet: {len(_sids)} focuses, Magnolia/Khangar ultimatums, game rule ktits_mak_paths", f"soviet: expected 116 unique focuses or the Magnolia/Khangar ultimatum chain is missing")
+check(len(_sids) == 226 and len(set(_sids)) == 226 and all(f"focus = {i_}" in _sf or True for i_ in _sids[:1]) and all(f"ktits_soviet.{i_}" in _sev for i_ in (1, 60, 61, 62)) and "transfer_state = 315" in _sev and "transfer_state = 407" in _sev and "ktits_mak_paths" in (M / "common/game_rules/ktits_mak_paths_rules.txt").read_text(encoding="utf-8-sig"), f"soviet: {len(_sids)} focuses, Magnolia/Khangar ultimatums, game rule ktits_mak_paths", f"soviet: expected 226 unique focuses or the Magnolia/Khangar ultimatum chain is missing")
+_sov_on = (M / "common/on_actions/ktits_soviet_on_actions.txt").read_text(encoding="utf-8-sig")
+def _sov_focus_block(focus_id):
+    marker = f"id = ktits_sov_{focus_id}\n"
+    return _sf.split(marker, 1)[1].split("\n\tfocus = {", 1)[0] if marker in _sf else ""
+_core_tags = {"x20": "TAW", "x21": "SCU", "x22": "GLU", "x23": "X06"}
+check("on_capitulation = {" in _sov_on and all(f"set_country_flag = ktits_sov_cap_{tag}" in _sov_on and f"has_country_flag = ktits_sov_cap_{tag}" in _sov_focus_block(fid) and "add_core_of = MAK" in _sov_focus_block(fid) and "transfer_state" not in _sov_focus_block(fid) for fid, tag in _core_tags.items())
+      and "focus = ktits_sov_x18" in _sov_focus_block("x17").split("completion_reward", 1)[0] and "focus = ktits_sov_x17" in _sov_focus_block("x18").split("completion_reward", 1)[0]
+      and all("type = annex_everything" in _sov_focus_block(f"x{i}") for i in (24, 25, 26)),
+      "soviet diplomacy: peace or annexation, capitulation recorded before postwar core focuses", "soviet diplomacy: missing mutual exclusion, annexation goals or capitulation-gated cores")
 _gz = gen
 check("KTITS_ZONE_BRANCH_BEGIN" in _gz and "id = ktits_zone_stay" in _gz and "econ_bloc" in _gz and not (M / "common/national_focus/ktits_soviet_zone.txt").exists() and "GetKtitsZoneDesc" in (M / "common/scripted_localisation/ktits_soviet_loc.txt").read_text(encoding="utf-8"), "soviet: the zone branch is in the standard tree (republics keep standard focuses), staying needs a puppet or the Economic Bloc", "soviet: zone branch missing in generic.txt")
 _gs = (M / "common/characters/SCU.txt").read_text(encoding="utf-8-sig", errors="ignore") + (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore")
@@ -1369,12 +1421,17 @@ check(guide_pages == expected_guides and "parent_window_token = politics_tab" in
 _sp = (M / "interface/ktits_soviet_pictures.gfx").read_text(encoding="utf-8") if (M / "interface/ktits_soviet_pictures.gfx").exists() else ""
 _sfoc = (M / "common/national_focus/ktits_soviet.txt").read_text(encoding="utf-8-sig", errors="ignore")
 _stex = re.findall(r'texturefile = "([^"]+)"', _sp)
-check(len(_stex) == 56 and all((M / t_).exists() for t_ in _stex) and "GFX_goal_generic_political_pressure" not in _sfoc and _sfoc.count("GFX_goal_ktits_sov_") == 116 and "portrait_mak_kormchiy" in (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore"), "soviet pictures: 56 sprites exist, 116 focuses with pictures, spirits, categories and 5 ruler portraits", "soviet pictures: sprites/textures missing or focuses without pictures")
+check(len(_stex) == 56 and all((M / t_).exists() for t_ in _stex) and "GFX_goal_generic_political_pressure" not in _sfoc and _sfoc.count("GFX_goal_ktits_sov_") == 226 and "portrait_mak_kormchiy" in (M / "common/characters/MAK.txt").read_text(encoding="utf-8-sig", errors="ignore"), "soviet pictures: 56 sprites exist, 226 focuses with pictures, spirits, categories and 5 ruler portraits", "soviet pictures: sprites/textures missing or focuses without pictures")
 _bp = (M / "common/bop/ktits_sov.txt").read_text(encoding="utf-8") if (M / "common/bop/ktits_sov.txt").exists() else ""
 check("ktits_sov_power_balance = {" in _bp and _bp.count("range = {") == 7 and "left_side = ktits_sov_party_side" in _bp and "set_power_balance" in (M / "common/scripted_effects/ktits_soviet_effects.txt").read_text(encoding="utf-8"), "soviet: balance Pimenov - Party is the vanilla Balance of Power (7 ranges, sides, start value set)", "soviet: the Balance of Power file is missing or incomplete")
 _sm = (M / "common/scripted_effects/ktits_soviet_mech_effects.txt").read_text(encoding="utf-8")
 _smd = sorted((M / "common/decisions").glob("ktits_soviet_*_decisions.txt"))
 check("ktits_sov_collapse = {" in _sm and all(f"ktits_sov_release_{t_} = {{" in _sm for t_ in ("K01", "K02", "K03", "K04", "K05", "K06", "K42")) and len(_smd) == 7 and "ktits_sint_ui" in (M / "common/scripted_guis/ktits_soviet.txt").read_text(encoding="utf-8") and (M / "common/countries/cosmetic.txt").exists() and "ktits_idel_two_rivers" in (M / "common/ideas/ktits_soviet_mech_ideas.txt").read_text(encoding="utf-8"), "soviet mech: monthly effect, collapse and 7 releases, decisions and spirit of Idel-Kama", "soviet mech: files or effects missing")
+_war = _sm.split("ktits_sov_war_breakup = {", 1)[1].split("ktits_sov_war_breakup_check = {", 1)[0]
+_war_check = _sm.split("ktits_sov_war_breakup_check = {", 1)[1].split("# the collapse:", 1)[0]
+_war_hooks = (M / "common/on_actions/ktits_soviet_mech_on_actions.txt").read_text(encoding="utf-8")
+check("start_peace_conference" in _war and "winner_scope = ALL loser_scope = LIMITED" in _war and "is_owned_by = MAK is_controlled_by = MAK" in _war and "puppet =" not in _war and len(re.findall(r"\d+ = \{ NOT = \{ is_controlled_by = MAK \} \}", _war_check)) == 40 and "on_state_control_changed" in _war_hooks and "on_daily_MAK" in _war_hooks,
+      "soviet wartime breakup: 40 western states, controlled releases and peace conference", "soviet wartime breakup: missing control guards, frontier or conference")
 
 ky_unity_tree = _gz.partition("# KTITS_KYTAI_UNITY_BEGIN")[2].partition("# KTITS_KYTAI_UNITY_END")[0]
 ky_unity_ids = re.findall(r"\bid\s*=\s*(ktits_kytai_\w+)", ky_unity_tree)
@@ -1415,7 +1472,7 @@ ky_entry = campaign_triggers.partition("ktits_kytai_alliance_entry_ok = {")[2].s
 check(all(term in ky_entry for term in ("has_country_flag = ktits_kytai_united", "threat > 0.50", "any_enemy_country"))
       and all(f"original_tag = {tag}" in ky_entry for tag in KID.KYT)
       and all("ktits_kytai_alliance_entry_ok = yes" in output for output in (
-          a_dc, a_ev, a_oa, a_ef, dblk_early("DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER"))),
+          dblk_early("DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER"), a_ev, a_oa, a_ef, dblk_early("DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER"))),
       "Kytai: only reunification or high tension and external war permit alliance entry",
       "Kytai: missing alliance eligibility conditions or a joining path bypasses them")
 campaign_effects = _kz("common/scripted_effects/ktits_kytai_unity.txt").partition("ktits_kytai_campaign_tick = {")[2]
@@ -1624,6 +1681,7 @@ check(bool(generic_roots) and not generic_roots & local_roots and gen != gen_t,
 tags_by_lore = {lore: tag for tag, lore in tag2lore.items()}
 tree_tags = {"afr": "AFR", "x06": "X06", "brt": tags_by_lore["BRT"]}
 tree_tags.update({name: tags_by_lore[lore] for name, lore in LOCAL_POLITICS_TAGS.items()})
+tree_tags.update({name: tags_by_lore[lore] for name, lore in NATIONAL_ONLY_TAGS.items()})
 for name, tag in tree_tags.items():
     p = cft / f"ktits_{name}_tree.txt"
     tree = p.read_text(encoding="utf-8-sig") if p.is_file() else ""
@@ -1631,7 +1689,7 @@ for name, tag in tree_tags.items():
     expected_roots = set(COUNTRY_ROOTS[name])
     if name in LOCAL_POLITICS_TAGS:
         expected_roots.update(LOCAL_POLITICS_SHARED_ROOTS)
-    elif name != "brt":
+    elif name != "brt" and name not in NATIONAL_ONLY_TAGS:
         expected_roots.update((*BASE_ROOTS, *KYT_ROOTS, REGIONAL_ROOT))
     reset_supported = f"has_focus_tree = ktits_{name}_focus" in a_ef
     check(roots == expected_roots and f"id = ktits_{name}_focus" in tree
@@ -1699,9 +1757,12 @@ check(all(term in dmk_actions for term in ("on_startup", "on_monthly", "ktits_dm
       "Dmitrov: integration has monthly accrual, diplomacy has pact and dispute outcomes",
       "Dmitrov: missing integration accrual or diplomatic outcomes")
 
-for name, title, expected_count in (("csk", "Cossack", 26), ("clb", "Chelyaba", 55)):
-    new_branch = gen.partition(f"# BEGIN KTITS {title.upper()} FOCUSES")[2].partition(
-        f"# END KTITS {title.upper()} FOCUSES")[0]
+for name, title, marker, expected_count in (
+    ("csk", "Cossack", "COSSACK", 26), ("clb", "Chelyaba", "CHELYABA", 55), ("soy", "Soy", "SOY", 82),
+    ("tmr", "Tyamov", "TMR", 45), ("fdp", "Deputy Federation", "FDP", 44),
+):
+    new_branch = gen.partition(f"# BEGIN KTITS {marker} FOCUSES")[2].partition(
+        f"# END KTITS {marker} FOCUSES")[0]
     focus_layout = {}
     for key, start, _, end, _, depth in FV.parse(new_branch):
         if key != "focus" or depth != 0:
@@ -1766,6 +1827,36 @@ check(trv_actions.count("var = ktits_trv_grass_stock value = 2") == 3
       and all(f"ktits_trv_{partner}_shipment" in trv_decisions for partner in ("brit", "soy")),
       "Travinnaya: three ports supply Grass, with convoy gates and two trading partners",
       "Travinnaya: incomplete Grass trade")
+soy_actions = _kz("common/on_actions/ktits_soy_policy.txt")
+soy_effects = _kz("common/scripted_effects/ktits_soy_policy.txt")
+soy_events = _kz("events/ktits_soy_events.txt")
+soy_laws = _kz("common/ideas/_manpower.txt")
+soy_branch = gen.partition("# BEGIN KTITS SOY FOCUSES")[2].partition("# END KTITS SOY FOCUSES")[0]
+check("ktits_soy_month = yes" in soy_actions and "ktits_soy_mandate min = 0 max = 100" in soy_effects
+      and all(f"var = ktits_soy_mandate value = {value}" in soy_laws for value in (40, 70)),
+      "Soy: parliament updates mandate and gates mobilization laws",
+      "Soy: missing mandate or mobilization restrictions")
+check(all(f"id = ktits_soy_events.{number}" in soy_events for number in range(1, 8))
+      and all(term in soy_branch for term in ("ktits_soy_hearings", "ktits_soy_transfer_throne = yes",
+                                               "has_tech = thermonuclear_bombs", "has_tech = nukes"))
+      and "ktits_soy_throne_lost" in _kz("common/scripted_triggers/ktits_casuality_triggers.txt"),
+      "Soy: secret route, succession, foreign events and nuclear choices are wired",
+      "Soy: missing political route effects")
+tmr_effects = _kz("common/scripted_effects/ktits_tmr_policy.txt")
+tmr_actions = _kz("common/on_actions/ktits_tmr_policy.txt")
+tmr_decisions = _kz("common/decisions/ktits_tmr_policy.txt")
+check(all(text in tmr_effects for text in ("start_civil_war", "any_war_participation > 0.40",
+                                           "ktits_tmr_unrest", "ktits_tmr_union_update"))
+      and "on_civil_war_end" in tmr_actions
+      and all(f"ktits_tmr_{decision}" in tmr_decisions for decision in ("ask_aid", "odd_law", "red_goal", "spread_union")),
+      "Tyamov: unrest, civil-war participation, union power and ideological decisions are wired",
+      "Tyamov: missing political mechanic")
+fdp_effects = _kz("common/scripted_effects/ktits_fdp_policy.txt")
+fdp_events = _kz("events/ktits_fdp_events.txt")
+check("ktits_fdp_" in fdp_effects and fdp_events.count("country_event = {") >= 4
+      and "ktits_fdp_" in _kz("common/on_actions/ktits_fdp_policy.txt"),
+      "Deputy Federation: monthly parliament and foreign events are wired",
+      "Deputy Federation: missing parliament or pact events")
 
 for lvl, msg in res:
     w[lvl] += 1

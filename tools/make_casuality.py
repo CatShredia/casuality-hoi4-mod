@@ -97,8 +97,16 @@ RULE_MULT = rule_opt_effects("\t\t", lambda s, m: f"multiply_variable = {{ var =
 # ---- triggers / effects ----
 # Kazualia stays "Kazualia" until the event "Индустриальное общество" (flag ktits_kaz_industrial); after it the country lives by the scale of the other countries (docs/mechanics/Kazualia.md, 5.1)
 w("common/scripted_triggers/ktits_casuality_triggers.txt", f"""ktits_is_kazualia = {{
-	original_tag = {KAZ}
+	OR = {{
+		AND = {{ original_tag = {KAZ} NOT = {{ has_country_flag = ktits_soy_throne_lost }} }}
+		AND = {{ original_tag = {lore2tag["SOY"]} has_country_flag = ktits_soy_throne_transferred }}
+	}}
 	NOT = {{ has_country_flag = ktits_kaz_industrial }}
+}}
+
+ktits_kaz_casual_government = {{
+	ktits_is_kazualia = yes
+	has_government = casuality
 }}
 
 # big country = has releasable countries K01-K34 (docs/countries/Splits.md)
@@ -157,7 +165,7 @@ w("common/scripted_effects/ktits_casuality_effects.txt", f"""ktits_casuality_upd
 # author's rule: puppets of Kazualia have no specialists and education level 0 (ktits_education_update, tools/make_education.py); the level is NOT restored after the country stops being a puppet (invented)
 ktits_kaz_puppet_education = {{
 	if = {{
-		limit = {{ is_puppet_of = {KAZ} }}
+		limit = {{ is_puppet_of = {KAZ} {KAZ} = {{ has_government = casuality }} }}
 		set_variable = {{ var = ktits_spec_own value = 0 }}
 		set_variable = {{ var = ktits_spec_foreign value = 0 }}
 		ktits_education_update = yes
@@ -207,11 +215,11 @@ ktits_casuality_growth = {{
 	set_variable = {{ var = ktits_cas_g value = 0 }}
 	set_variable = {{ var = ktits_cas_n value = 0 }}
 	if = {{
-		limit = {{ any_neighbor_country = {{ ktits_is_kazualia = yes }} }}
+		limit = {{ any_neighbor_country = {{ ktits_kaz_casual_government = yes }} }}
 		add_to_variable = {{ var = ktits_cas_g value = 3 }}
 	}}
 	if = {{
-		limit = {{ any_neighbor_country = {{ ktits_is_kazualia = yes check_variable = {{ var = ktits_kaz_inner value = 75 compare = greater_than_or_equals }} }} }}
+		limit = {{ any_neighbor_country = {{ ktits_kaz_casual_government = yes check_variable = {{ var = ktits_kaz_inner value = 75 compare = greater_than_or_equals }} }} }}
 		add_to_variable = {{ var = ktits_cas_g value = 1 }}
 	}}
 	every_neighbor_country = {{
@@ -633,7 +641,7 @@ w("common/decisions/categories/ktits_casuality_kaz_categories.txt", """ktits_cas
 	icon = generic_propaganda
 	picture = GFX_decision_cat_picture_ktits_casuality
 	visible = {
-		ktits_is_kazualia = yes
+		ktits_kaz_casual_government = yes
 	}
 }
 """)
@@ -641,8 +649,8 @@ w("common/decisions/ktits_casuality_kaz.txt", """ktits_casuality_kaz_category = 
 
 	ktits_cas_call_swamp = {
 		icon = ktits_casuality
-		visible = { ktits_is_kazualia = yes }
-		available = { ktits_is_kazualia = yes }
+		visible = { ktits_kaz_casual_government = yes }
+		available = { ktits_kaz_casual_government = yes }
 		target_trigger = {
 			FROM = {
 				has_war_with = ROOT
@@ -701,6 +709,7 @@ country_event = {{
 					limit = {{
 						check_variable = {{ var = ktits_casuality value = 80 compare = greater_than }}
 						country_exists = {KAZ}
+						{KAZ} = {{ has_government = casuality }}
 					}}
 					ROOT = {{ end_puppet = PREV }}
 					{KAZ} = {{ puppet = PREV }}
@@ -710,6 +719,7 @@ country_event = {{
 						OR = {{
 							check_variable = {{ var = ktits_casuality value = 80 compare = less_than_or_equals }}
 							NOT = {{ country_exists = {KAZ} }}
+							{KAZ} = {{ NOT = {{ has_government = casuality }} }}
 						}}
 					}}
 					ROOT = {{ end_puppet = PREV }}
@@ -738,7 +748,7 @@ country_event = {{
 				ktits_split_on_fall = yes
 			}}
 			if = {{
-				limit = {{ country_exists = {KAZ} }}
+				limit = {{ country_exists = {KAZ} {KAZ} = {{ has_government = casuality }} }}
 				{KAZ} = {{ puppet = ROOT }}
 			}}
 			# author's rule: puppets of Kazualia (ROOT, its former subjects, released Kxx parts) get education level 0
@@ -866,7 +876,7 @@ ru, en = [], []
 def add(k, ru_t, en_t=None):
     ru.append((k, ru_t)); en.append((k, en_t or L.translit(ru_t)))
 add(CAT_FIGHT, "Казуальность: борьба")
-add(CAT_FIGHT + "_desc", "Шкала Казуальности: [?ktits_casuality|0] из 100. Лень снижает промышленность; на отметке 100 страна переходит в Казуальность и становится марионеткой Казуалии. Здесь собраны решения, которые тянут шкалу вниз: агитация, профсоюзы, осушение болот.")
+add(CAT_FIGHT + "_desc", "Шкала Казуальности: [?ktits_casuality|0] из 100. Лень снижает промышленность; на отметке 100 страна переходит в Казуальность и становится марионеткой Казуалии, только если её правительство казуальное. Здесь собраны решения, которые тянут шкалу вниз: агитация, профсоюзы, осушение болот.")
 add(CAT_SUP, "Казуальность: поддержка")
 add(CAT_SUP + "_desc", "Всё, что делает жизнь легче, а шкалу Казуальности выше: праздники, сиесты, клубы и культ Священного-Архо-Казуала. Решения открываются после фокуса «Право на отдых», и никто здесь не торопится.")
 for k, n, d, *_ in TIERS:
@@ -887,7 +897,7 @@ add("ktits_casuality_kaz_category_desc", "Казуалия может звать
 add("ktits_cas_call_swamp", "Позвать с болот")
 add("ktits_cas_call_swamp_desc", "Ставка Казуала через громкоговорители над линией фронта приглашает солдат противника «отдохнуть». Шкала Казуальности цели растёт на 10, а «Зов болот» усиливается на 60 дней.")
 add("ktits_casuality.1.t", "Страна погрузилась в Казуальность")
-add("ktits_casuality.1.d", "Никто уже не помнит, когда в последний раз кто-то спешил. [Root.GetName] окончательно приняла Казуальность: дела решаются сами собой, власть перешла к тем, кто умеет ничего не делать, а Ставка Казуала принимает присягу. Единое государство развалилось: каждая область выбрала собственное болото.")
+add("ktits_casuality.1.d", "Никто уже не помнит, когда в последний раз кто-то спешил. [Root.GetName] окончательно приняла Казуальность: дела решаются сами собой, власть перешла к тем, кто умеет ничего не делать, а старые порядки уходят в прошлое.")
 add("ktits_casuality.1.a", "Всё само получится...")
 for op, n in sorted(REQ):
     add("ktits_cas_req_%s%d" % (op, n), ("Казуальность не меньше §Y%d§! (сейчас [?ktits_casuality|0])" if op == "ge" else "Казуальность меньше §Y%d§! (сейчас [?ktits_casuality|0])") % n,
@@ -895,7 +905,7 @@ for op, n in sorted(REQ):
 for d in sorted(CAS_TT | {10, -10, -20, -15, 5, -5, 20}):   # the extra ones are used by the focuses (tools/make_focuses.py)
     add(tt_key(d), ("Казуальность: §R+%d§!" % d) if d > 0 else ("Казуальность: §G%d§!" % d), ("Casuality: §R+%d§!" % d) if d > 0 else ("Casuality: §G%d§!" % d))
 add("ktits_casuality_31_tt", "Решение «Последний рывок» доступно (шкала не ниже 95).")
-add("ktits_casuality_fall_tt", "Правящая партия станет Казуальностью, захваченные земли вернутся прежним владельцам, страна станет марионеткой Казуалии, а все части, которые можно освободить, станут отдельными марионетками Казуалии.")
+add("ktits_casuality_fall_tt", "Правящая партия станет Казуальностью, захваченные земли вернутся прежним владельцам, страна и освобождённые части станут марионетками Казуалии, только если та остаётся казуальной; иначе они независимы.")
 for eid, _k, _lo, _nk, t_, d_, opts in RAND_EVENTS:
     add(f"ktits_casuality.{eid}.t", t_); add(f"ktits_casuality.{eid}.d", d_)
     for i, o in enumerate(opts):
@@ -988,7 +998,7 @@ for i in range(1, SEG_N + 1):
     gui += f"\t\ticonType = {{\n\t\t\tname = \"ktits_cas_seg_{i}\"\n\t\t\tspriteType = \"GFX_ktits_cas_seg_{(i - 1) // 5 + 1}\"\n\t\t\tposition = {{ x = {BAR_X + 3 + (i - 1) * (SEG_W + GAP)} y = 25 }}\n\t\t}}\n"
 w("interface/ktits_casuality.gui", gui + "\t}\n}\n", "utf-8")
 L.write_yml(str(M / "localisation/russian/ktits_casuality_bar_l_russian.yml"), "russian", [("ktits_casuality_bar_label", "Шкала Казуальности: [?ktits_casuality|0] / 100"), ("ktits_casuality_bar_tt", "Каждое деление - 5 пунктов Казуальности. На отметке 100 страна переходит в Казуальность и становится марионеткой Казуалии.")])
-L.write_yml(str(M / "localisation/english/ktits_casuality_bar_l_english.yml"), "english", [("ktits_casuality_bar_label", "Casuality scale: [?ktits_casuality|0] / 100"), ("ktits_casuality_bar_tt", "Each segment is 5 points of Casuality. At 100 the country falls into Casuality and becomes a puppet of Kazualia.")])
+L.write_yml(str(M / "localisation/english/ktits_casuality_bar_l_english.yml"), "english", [("ktits_casuality_bar_label", "Casuality scale: [?ktits_casuality|0] / 100"), ("ktits_casuality_bar_tt", "Each segment is 5 points of Casuality. At 100 the country falls into Casuality and becomes a puppet of Kazualia only if its government is casuality.")])
 
 # ---- a casuality-group leader for every country (the game needs one when the ruling party changes) ----
 added = 0

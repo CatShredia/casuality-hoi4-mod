@@ -19,6 +19,8 @@ P = "ktits_sov_"
 NAMES = SPLITS["MAK"]
 TAGS = ["K01", "K02", "K03", "K04", "K05", "K06", "K42"]
 STATES = dict(zip(TAGS, FIXED["MAK"]))
+# Initial Soviet states whose centroids lie west of the line through 309 and 262.
+WESTERN_STATES = (8, 19, 40, 54, 73, 83, 93, 108, 150, 151, 183, 206, 223, 225, 241, 259, 262, 283, 298, 304, 309, 342, 361, 362, 363, 404, 408, 413, 414, 418, 422, 426, 435, 437, 458, 463, 465, 475, 481, 491)
 def T(s): return re.sub(r"(?m)^( {4})+", lambda m: "\t" * (len(m.group()) // 4), s)
 def w(rel, text):
     p = M / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(T(text), encoding="utf-8", newline="\n")
@@ -83,6 +85,47 @@ for t in TAGS:
              f"        if = {{ limit = {{ {SOV} = {{ has_country_flag = {P}fast_fall }} }} add_timed_idea = {{ idea = {P}sp_crash_half days = 730 }} }}\n"
              f"        else = {{ add_timed_idea = {{ idea = {P}sp_crash_soft days = 365 }} }}\n    }}\n}}\n")
     eff += f"# scope = Soviet Union: release of {t} (a puppet of the Union, member of the economic zone)\n{P}release_{t} = {{\n    if = {{\n        limit = {{ NOT = {{ country_exists = {t} }} }}\n" + ind(calc + moves + units + after, 8) + "    }\n}\n\n"
+# Voluntary dissolution only acts on Soviet-owned land and Soviet subjects.
+eff += (f"{P}voluntary_republics = {{\n    set_country_flag = {P}voluntary_dissolved\n"
+        f"    set_cosmetic_tag = ktits_sov_rus_dem\n    remove_ideas = {P}sp_int_hi\n    remove_ideas = {P}sp_int_lo\n")
+for t in TAGS:
+    owned = " ".join(f"{sid} = {{ is_owned_by = ROOT }}" for sid in STATES[t])
+    eff += (f"    if = {{ limit = {{ NOT = {{ country_exists = {t} }} OR = {{ {owned} }} }} {P}release_{t} = yes }}\n"
+            f"    if = {{ limit = {{ country_exists = {t} {t} = {{ is_subject_of = {SOV} }} }}\n"
+            f"        set_autonomy = {{ target = {t} autonomy_state = autonomy_free end_wars = no }}\n"
+            f"        {t} = {{ if = {{ limit = {{ is_subject = no }}\n"
+            f"            set_country_flag = {P}voluntary_republic\n"
+            f"            set_politics = {{ ruling_party = democratic elections_allowed = yes }}\n"
+            f"            remove_ideas = ktits_sez_member\n            clr_country_flag = ktits_sez_part\n"
+            f"            remove_ideas = {P}sp_crash_soft\n            remove_ideas = {P}sp_crash_half\n"
+            f"        }} }}\n    }}\n")
+    for sid in STATES[t]:
+        eff += (f"    if = {{ limit = {{ country_exists = {t} {t} = {{ has_country_flag = {P}voluntary_republic }} "
+                f"{sid} = {{ is_owned_by = {t} }} }} {sid} = {{ remove_core_of = {SOV} }} }}\n")
+eff += "}\n\n"
+eff += (f"{P}form_republics_alliance = {{\n"
+        "    create_faction_from_template = { template = ktits_alliance_template name = ktits_sov_republics_faction }\n")
+for t in TAGS:
+    eff += (f"    if = {{ limit = {{ country_exists = {t} {t} = {{ has_country_flag = {P}voluntary_republic "
+            f"is_subject = no is_in_faction = no has_government = democratic }} }} add_to_faction = {t} }}\n")
+eff += "}\n\n"
+add("ktits_sov_republics_faction", "Содружество республик", "Commonwealth of Republics")
+# Wartime breakup must not use the normal release helper: that helper transfers
+# owned states even when an enemy controls them and makes the republic a puppet.
+eff += f"{P}war_breakup = {{\n    set_country_flag = {P}war_breakup_done\n    set_country_flag = {P}collapsed\n"
+for t in TAGS:
+    eligible = " ".join(f"{sid} = {{ is_owned_by = {SOV} is_controlled_by = {SOV} }}" for sid in STATES[t])
+    eff += (f"    if = {{\n        limit = {{ OR = {{ NOT = {{ country_exists = {t} }} {t} = {{ is_subject_of = {SOV} }} }} OR = {{ {eligible} }} }}\n"
+            + "".join(f"        if = {{ limit = {{ {sid} = {{ is_owned_by = {SOV} is_controlled_by = {SOV} }} }} {t} = {{ transfer_state = {sid} }} }}\n" for sid in STATES[t])
+            + "    }\n"
+            + f"    if = {{ limit = {{ country_exists = {t} {t} = {{ is_subject_of = {SOV} }} }} set_autonomy = {{ target = {t} autonomy_state = autonomy_free end_wars = no }} }}\n")
+peace = f"start_peace_conference = {{ tag = {SOV} score_factor = 1 winner_scope = ALL loser_scope = LIMITED }}"
+eff += (f"    if = {{ limit = {{ 262 = {{ controller = {{ has_war_with = {SOV} }} }} }} 262 = {{ controller = {{ {peace} }} }} }}\n"
+        f"    else_if = {{ limit = {{ 309 = {{ controller = {{ has_war_with = {SOV} }} }} }} 309 = {{ controller = {{ {peace} }} }} }}\n"
+        f"    else = {{ random_enemy_country = {{ {peace} }} }}\n}}\n\n")
+eff += (f"{P}war_breakup_check = {{\n    if = {{\n        limit = {{\n            has_war = yes\n            has_capitulated = no\n            NOT = {{ has_country_flag = {P}war_breakup_done }}\n"
+        + "".join(f"            {sid} = {{ NOT = {{ is_controlled_by = {SOV} }} }}\n" for sid in WESTERN_STATES)
+        + f"        }}\n        {P}war_breakup = yes\n    }}\n}}\n\n")
 eff += (f"# the collapse: fast (Integrity fell from 40+ to 10 within 180 days, or before 1938) -> the crash for 2 years, otherwise a soft one\n{P}collapse = {{\n    set_country_flag = {P}collapsed\n"
         f"    if = {{\n        limit = {{ OR = {{ has_country_flag = {P}fall_clock date < 1938.1.1 }} }}\n        set_country_flag = {P}fast_fall\n        add_timed_idea = {{ idea = {P}sp_crash days = 730 }}\n    }}\n"
         f"    else = {{ add_timed_idea = {{ idea = {P}sp_crash_soft days = 365 }} }}\n" + "".join(f"    {P}release_{t} = yes\n" for t in TAGS) +
@@ -96,7 +139,7 @@ eff += (f"# scope = Soviet Union, every month\n{P}monthly = {{\n"
  f"clamp_variable = {{ var = {P}integrity min = 0 max = 100 }}\n"
  f"if = {{\n    limit = {{ {cv('integrity', 40, 'less_than')} NOT = {{ has_country_flag = {P}fall_started }} }}\n    set_country_flag = {P}fall_started\n    set_country_flag = {{ flag = {P}fall_clock days = 180 value = 1 }}\n}}\n"
  f"if = {{\n    limit = {{ {cv('integrity', 40, 'greater_than_or_equals')} has_country_flag = {P}fall_started NOT = {{ has_country_flag = {P}collapsed }} }}\n    clr_country_flag = {P}fall_started\n    clr_country_flag = {P}fall_clock\n}}\n"
- f"if = {{\n    limit = {{ {cv('integrity', 10, 'less_than_or_equals')} NOT = {{ has_country_flag = {P}collapsed }} }}\n    {P}collapse = yes\n}}\n"
+ f"if = {{\n    limit = {{ {cv('integrity', 10, 'less_than_or_equals')} NOT = {{ has_country_flag = {P}collapsed }} NOT = {{ has_country_flag = {P}voluntary_dissolved }} }}\n    {P}collapse = yes\n}}\n"
  f"if = {{\n    limit = {{ {cv('integrity', 0, 'less_than_or_equals')} has_country_flag = {P}collapsed NOT = {{ has_country_flag = {P}free_all }} }}\n    set_country_flag = {P}free_all\n"
  + "".join(f"    if = {{ limit = {{ country_exists = {t} }} set_autonomy = {{ target = {t} autonomy_state = autonomy_free }} }}\n" for t in TAGS) + "}\n"
  # paranoia: +2 base, balance changes the speed
@@ -115,7 +158,7 @@ eff += (f"# scope = Soviet Union, every month\n{P}monthly = {{\n"
  + "".join(f"    {'if' if n == 0 else 'else_if'} = {{ limit = {{ {cv('p_' + k, 100, 'greater_than_or_equals')} }} set_country_flag = {P}pers_won country_event = {{ id = ktits_soviet.{30 + n} }} }}\n" for n, k in enumerate(("auto", "soft", "hard", "schizo"))) +
  f"    else_if = {{\n        limit = {{\n            has_country_flag = {P}para_clock_set NOT = {{ has_country_flag = {P}para_clock }}\n" + "".join(f"            {cv('p_' + k, 70, 'less_than_or_equals')}\n" for k in ("auto", "soft", "hard", "schizo")) +
  f"        }}\n        set_country_flag = {P}pers_won\n        country_event = {{ id = ktits_soviet.34 }}\n    }}\n}}\n"
- f"{P}tiers = yes\n"
+ f"if = {{ limit = {{ NOT = {{ has_country_flag = {P}voluntary_dissolved }} }} {P}tiers = yes }}\n"
  # Church: repentance grows with the countries that incline to theology
  f"if = {{\n    limit = {{ has_idea = {P}sp_church }}\n    every_other_country = {{\n        limit = {{ theology > 0.249 }}\n        ROOT = {{ add_to_variable = {{ var = {P}repent value = 1 }} }}\n    }}\n    clamp_variable = {{ var = {P}repent min = 0 max = 100 }}\n}}\n"
  f"if = {{\n    limit = {{ {cv('repent', 100, 'greater_than_or_equals')} NOT = {{ has_country_flag = {P}repent_done }} }}\n    set_country_flag = {P}repent_done\n    every_other_country = {{ add_popularity = {{ ideology = theology popularity = 0.1 }} }}\n}}\n"
@@ -159,7 +202,7 @@ for eid, title, description in (
 w("events/ktits_soviet_mech_events.txt", evt)
 
 # ---------------- decisions ----------------
-CATS = {"integrity": ("Целостность Союза", "ktits_is_soviet = yes"), "paranoia": ("Паранойя Пименова", f"ktits_is_soviet = yes\n        has_country_flag = {P}para_on"),
+CATS = {"integrity": ("Целостность Союза", f"ktits_is_soviet = yes\n        NOT = {{ has_country_flag = {P}voluntary_dissolved }}"), "paranoia": ("Паранойя Пименова", f"ktits_is_soviet = yes\n        has_country_flag = {P}para_on"),
         "excavation": ("Раскопки под Ваньградом", f"ktits_is_soviet = yes\n        has_completed_focus = {P}ch1"),
         "balance": ("Баланс Пименов — Партия", "ktits_is_soviet = yes"), "church": ("Церковь Древнего Динозавра", f"ktits_is_soviet = yes\n        has_idea = {P}sp_church"),
         "export": ("Коммунизм на экспорт", f"ktits_is_soviet = yes\n        has_country_flag = {P}export_on")}
@@ -199,7 +242,7 @@ D("integrity", "dc_governor", "Прислать наместника", "Наме
 D("integrity", "dc_invest", "Вложиться в республику", "Союз построил республике завод, школу и памятник Союзу. Памятник вышел самым удачным.", 100, 90,
   "FROM = { random_owned_controlled_state = { limit = { impassable = no } add_extra_state_shared_building_slots = 1 add_building_construction = { type = industrial_complex level = 1 instant_build = yes } } }\n" + V("integrity", 2), target=TGT, vis=NP)
 PA = f"has_country_flag = {P}para_on\n            NOT = {{ has_country_flag = {P}pers_won }}"
-AIP = {"soft": ("DEFAULT", "HISTORICAL", "REFORMS"), "hard": ("HARD_COMM",), "auto": ("FASCISM",), "schizo": ("UNTHINKABLE", "CASUAL")}
+AIP = {"soft": ("DEFAULT", "HISTORICAL", "REFORMS", "REPUBLICS"), "hard": ("HARD_COMM",), "auto": ("FASCISM",), "schizo": ("UNTHINKABLE", "CASUAL")}
 def aip(k): return "base = 0 modifier = { add = 30 OR = { " + " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in AIP[k]) + " } }"
 for k, nm, d_ in (("auto", "Самодержец", "Генсек примеряет корону перед зеркалом."), ("soft", "Мягкий коммунист", "Генсек гладит по голове подчинённых и просит не бояться."), ("hard", "Жёсткий коммунист", "Генсек стучит кулаком по столу, стол скрипит."), ("schizo", "Шиз", "Генсек считает лампочки и ищет среди них заговорщиков.")):
     D("paranoia", f"dc_p_{k}", f"Усилить личность: {nm}", d_, 50, 30, V("p_" + k, 10) + V("paranoia", 2), PA, ai=aip(k))
@@ -258,7 +301,8 @@ w("common/decisions/ktits_soviet_builds_decisions.txt", bd + "}\n")
 w("common/decisions/categories/ktits_soviet_builds_category.txt", f"{P}builds_category = {{\n    icon = generic_construction\n    picture = GFX_decision_cat_picture_generic_border_conflicts\n    visible = {{\n        ktits_is_soviet = yes\n        has_country_flag = {P}builds_on\n    }}\n}}\n")
 add(f"{P}builds_category", "Великие социалистические стройки"); add(f"{P}builds_category_desc", "Завершено строек: §Y[?ktits_sov_builds_done]§! из 6. Карта строек не нарисована: прогресс показывают решения и их сроки.")
 # cosmetic names: the title of the country after the reforms and the Country of Rusy after the collapse (a year later), by the ruling ideology
-COS = {"pres": ("Президентский Союз Советских Республик", "Президентского Союза Советских Республик", "президентскосоюзный", (180, 60, 60)),
+COS = {"world": ("Мировое государство", "Мирового государства", "мировой", (85, 65, 60)),
+       "pres": ("Президентский Союз Советских Республик", "Президентского Союза Советских Республик", "президентскосоюзный", (180, 60, 60)),
        "soy": ("Соевый Советский Союз", "Соевого Советского Союза", "соево-советский", (200, 180, 60)),
        "rus_comm": ("Социалистическая Страна Русов", "Социалистической Страны Русов", "русский", (190, 40, 40)), "rus_dem": ("Республика Русов", "Республики Русов", "русский", (60, 110, 190)),
        "rus_fas": ("Держава Русов", "Державы Русов", "русский", (110, 70, 40)), "rus_neu": ("Страна Русов", "Страны Русов", "русский", (140, 140, 140)),
@@ -267,14 +311,14 @@ w("common/countries/cosmetic.txt", "".join(f"ktits_sov_{k} = {{\n    color = rgb
 for k, (n_, d_, a_, _) in COS.items():
     add(f"ktits_sov_{k}", n_); add(f"ktits_sov_{k}_DEF", n_); add(f"ktits_sov_{k}_ADJ", a_)
 RUSMAP = [("communism", "comm"), ("democratic", "dem"), ("fascism", "fas"), ("neutrality", "neu"), ("casuality", "cas"), ("theology", "the")]
-rus_eff = "".join(f"{'if' if n == 0 else 'else_if'} = {{ limit = {{ has_government = {g} }} set_cosmetic_tag = ktits_sov_rus_{c} }}\n" for n, (g, c) in enumerate(RUSMAP))
+rus_eff = "if = { limit = { has_country_flag = ktits_sov_world_state has_government = fascism } set_cosmetic_tag = ktits_sov_world }\nelse = {\n" + "".join(f"{'if' if n == 0 else 'else_if'} = {{ limit = {{ has_government = {g} }} set_cosmetic_tag = ktits_sov_rus_{c} }}\n" for n, (g, c) in enumerate(RUSMAP)) + "}\n"
 extra = (f"# scope = Soviet Union, every month: builds, count of the countries that incline to communism, the Country of Rusy a year after the collapse\n{P}extra_monthly = {{\n" + ind(
     bcheck +
     f"if = {{\n    limit = {{ has_country_flag = {P}export_on }}\n    set_variable = {{ var = {P}export value = 0 }}\n    every_other_country = {{\n        limit = {{ communism > 0.299 }}\n        ROOT = {{ add_to_variable = {{ var = {P}export value = 1 }} }}\n    }}\n}}\n"
     f"if = {{\n    limit = {{ has_country_flag = {P}collapsed NOT = {{ has_country_flag = {P}rus_started }} }}\n    set_country_flag = {P}rus_started\n    set_country_flag = {{ flag = {P}rus_clock days = 365 value = 1 }}\n}}\n"
     f"if = {{\n    limit = {{ has_country_flag = {P}rus_started NOT = {{ has_country_flag = {P}rus_clock }} NOT = {{ has_country_flag = {P}rus_done }} }}\n    set_country_flag = {P}rus_done\n" + ind(rus_eff, 4) + ind("".join(f"every_owned_state = {{ limit = {{ is_core_of = {t_} }} remove_core_of = {t_} }}\n" for t_ in TAGS), 4) + "}\n", 4) + "}\n")
 w("common/scripted_effects/ktits_soviet_mech2_effects.txt", extra)
-w("common/on_actions/ktits_soviet_mech_on_actions.txt", f"on_actions = {{\n    on_monthly = {{\n        effect = {{\n            if = {{\n                limit = {{ ktits_is_soviet = yes }}\n                {P}monthly = yes\n                {P}extra_monthly = yes\n            }}\n        }}\n    }}\n}}\n")
+w("common/on_actions/ktits_soviet_mech_on_actions.txt", f"on_actions = {{\n    on_state_control_changed = {{\n        effect = {{\n            if = {{ limit = {{ country_exists = {SOV} }} {SOV} = {{ {P}war_breakup_check = yes }} }}\n        }}\n    }}\n    on_daily_{SOV} = {{\n        effect = {{ {P}war_breakup_check = yes }}\n    }}\n    on_monthly = {{\n        effect = {{\n            if = {{\n                limit = {{ ktits_is_soviet = yes }}\n                {P}monthly = yes\n                {P}extra_monthly = yes\n            }}\n        }}\n    }}\n}}\n")
 # graphic bars of the scales (the segments and the frame of make_casuality.py): integrity, paranoia (steps of 5), balance (steps of 10 from -100), repentance
 SEG_N, SEG_W, GAP, BAR_X = 20, 22, 1, 14
 BARS = {"integrity": ("ktits_sint", "ktits_sov_integrity", 0, 5, "Целостность Союза"), "paranoia": ("ktits_spar", "ktits_sov_paranoia", 0, 5, "Паранойя Пименова"),

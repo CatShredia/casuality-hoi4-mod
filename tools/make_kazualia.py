@@ -311,7 +311,7 @@ fc("c_cell", "Ячейка в гамаке", 70, "Первая ячейка со
 fc("c_circle", "Кружок «Капитал» вслух", 70, "Первый том читают вслух по главе в неделю: на второй главе половина кружка засыпает, на третьей просыпается и требует продолжения. Преподаватель считает это идеальной аудиторией.", 48, 1, [["c_cell"]], [], None,
    pop("communism", 0.16) + src_tt("ktits_kaz_tt_circle", "Открывает «Красное болото», когда популярность коммунизма достигнет 50 %; «Реформистское движение»: решение «Агитпоход по хуторам»"))
 fc("hum", "Заводской гудок", 70, "Молодые казуалы увидели за горами заводской дым и захотели такого же.", 30, 1, [["r_assembly"]], ["red"], DEM_OK,
-   "set_politics = { ruling_party = democratic elections_allowed = yes }\nset_country_flag = ktits_kaz_reformist\nhidden_effect = { ktits_kaz_inner_update = yes }\n" + src_tt("ktits_kaz_tt_reformist", "Правительство — демократия; дебаффы Внутренней Казуальности усиливаются и задевают армию; открывает часть демократии «Экономики реформистского пути»"), False)
+   "set_politics = { ruling_party = democratic elections_allowed = yes }\nset_country_flag = ktits_kaz_reformist\nhidden_effect = { ktits_kaz_inner_update = yes }\n" + src_tt("ktits_kaz_tt_reformist", "Правительство — демократия; казуальная экономика и модификатор внутренней Казуальности отключаются; открывается демократическая часть реформистской экономики"), False)
 fc("red", "Красное болото", 70, "Агитаторы объяснили казуалам, что лень — пережиток эксплуатации. Казуалы задумались. Надолго. Бриттанских клерков вывели из Ставки под красные флаги и проводили к пароходу: котелки несли в руках, потому что на голове было уже нельзя.", 48, 1, [["c_circle"]], ["hum"], COM_OK,
    "set_politics = { ruling_party = communism elections_allowed = yes }\nset_country_flag = ktits_kaz_comm\n" + EXPEL + src_tt("ktits_kaz_tt_comm", "Правительство — коммунизм; открывает коммунистический подпуть и часть коммунизма «Экономики реформистского пути»; бриттанские клерки выгнаны: дух «Бриттанское влияние» снят, отношения с Бриттаном −50, бриттанская ветка закрыта"), False)
 # --- Казуальный путь: «Власть Священной Ставки», затем Нейтралитет или Великая Казуалия
@@ -654,7 +654,7 @@ for (i, name, days, desc, x, y, pre, excl, avail, rew, late, icon, flt) in F:
     s += f"        ai_will_do = {{\n            factor = {ai_weight(i)}\n" + ai_rule(i) + "        }\n"
     if late:
         LATE_IDS.append(i)
-        s += (f"        completion_reward = {{\n            if = {{\n                limit = {{ check_variable = {{ var = ktits_kaz_inner value = 80 compare = greater_than }} }}\n"
+        s += (f"        completion_reward = {{\n            if = {{\n                limit = {{ has_government = casuality check_variable = {{ var = ktits_kaz_inner value = 80 compare = greater_than }} }}\n"
               f"                random_list = {{\n                    50 = {{ ktits_kaz_rw_{i} = yes }}\n"
               f"                    50 = {{\n                        custom_effect_tooltip = ktits_kaz_late_tt\n                        hidden_effect = {{ country_event = {{ id = ktits_kazualia.{100 + len(LATE_IDS)} days = 7 random_days = 23 }} }}\n                    }}\n"
               f"                }}\n            }}\n            else = {{ ktits_kaz_rw_{i} = yes }}\n        }}\n")
@@ -823,7 +823,7 @@ for k, nrm, rf in DM:
     else:
         upd += (f"    if = {{\n        limit = {{ has_country_flag = ktits_kaz_reformist }}\n        multiply_variable = {{ var = {v} value = {rf} }}\n    }}\n"
                 f"    else = {{\n        multiply_variable = {{ var = {v} value = {nrm} }}\n    }}\n")
-upd += "    if = {\n        limit = { NOT = { has_dynamic_modifier = { modifier = ktits_kaz_inner_dm } } NOT = { has_country_flag = ktits_kaz_industrial } }\n        add_dynamic_modifier = { modifier = ktits_kaz_inner_dm }\n    }\n    force_update_dynamic_modifier = yes\n}\n"
+upd += "    if = {\n        limit = { has_government = casuality NOT = { has_dynamic_modifier = { modifier = ktits_kaz_inner_dm } } NOT = { has_country_flag = ktits_kaz_industrial } }\n        add_dynamic_modifier = { modifier = ktits_kaz_inner_dm }\n    }\n    if = {\n        limit = { NOT = { has_government = casuality } has_dynamic_modifier = { modifier = ktits_kaz_inner_dm } }\n        remove_dynamic_modifier = { modifier = ktits_kaz_inner_dm }\n    }\n    force_update_dynamic_modifier = yes\n}\n"
 # the capital state province / cost variables
 start = f"""# scope = Kazualia, once at the start of the game
 ktits_kaz_start = {{
@@ -909,7 +909,7 @@ ktits_kaz_faith_calc = {
 ktits_kaz_monthly = {
     # Faith: 1 per 1 million of the population of own core states x (0.5 + scale / 100) x multiplier
     if = {
-        limit = { NOT = { has_country_flag = ktits_kaz_industrial } }
+        limit = { ktits_kaz_faith_economy = yes }
         ktits_kaz_faith_calc = yes
         add_to_variable = { var = ktits_kaz_faith value = ktits_kaz_faith_gain }
         clamp_variable = { var = ktits_kaz_faith min = 0 max = 1000 }
@@ -991,6 +991,7 @@ w("common/scripted_effects/ktits_kazualia_effects.txt", upd + "\n" + start + "\n
 w("common/scripted_triggers/ktits_kazualia_triggers.txt", f"""# docs/mechanics/Kazualia.md. Generated by tools/make_kazualia.py
 # Kazualia is a country of the "Казуальная Вера" economy (before the event "Индустриальное общество")
 ktits_kaz_faith_economy = {{
+    has_government = casuality
     ktits_is_kazualia = yes
     NOT = {{ has_country_flag = ktits_kaz_industrial }}
 }}
@@ -1002,7 +1003,7 @@ cat = ("ktits_kaz_faith_category = {\n    icon = generic_propaganda\n    picture
        "ktits_kaz_reform_category = {\n    icon = generic_propaganda\n    picture = GFX_decision_cat_picture_ktits_casuality\n    visible = {\n        ktits_is_kazualia = yes\n        has_country_flag = ktits_kaz_reform_open\n    }\n}\n\n"
        "ktits_kaz_move_category = {\n    icon = generic_propaganda\n    picture = GFX_decision_cat_picture_ktits_casuality\n    visible = {\n        ktits_is_kazualia = yes\n        has_country_flag = ktits_kaz_reform_path\n        NOT = { has_completed_focus = ktits_kaz_hum }\n        NOT = { has_completed_focus = ktits_kaz_red }\n    }\n}\n\n"
        "ktits_kaz_britt_category = {\n    icon = generic_propaganda\n    picture = GFX_decision_cat_picture_ktits_casuality\n    visible = {\n        ktits_is_kazualia = yes\n        OR = {\n            has_idea = ktits_kaz_britt_influence\n            has_idea = ktits_kaz_britt_2\n            has_idea = ktits_kaz_britt_3\n            has_idea = ktits_kaz_crown\n        }\n    }\n}\n\n"
-       "ktits_kaz_accept_category = {\n    icon = generic_propaganda\n    picture = GFX_decision_cat_picture_ktits_casuality\n    visible = {\n        ktits_is_kazualia = yes\n        any_subject_country = { always = yes }\n    }\n}\n")
+       "ktits_kaz_accept_category = {\n    icon = generic_propaganda\n    picture = GFX_decision_cat_picture_ktits_casuality\n    visible = {\n        ktits_kaz_casual_government = yes\n        any_subject_country = { always = yes }\n    }\n}\n")
 w("common/decisions/categories/ktits_kazualia_categories.txt", cat)
 add("ktits_kaz_faith_category", "Экономическая Казуальность")
 add("ktits_kaz_faith_category_desc", "§YКАЗУАЛЬНАЯ ВЕРА: [?ktits_kaz_faith|0]§! из 1000 (+[?ktits_kaz_faith_gain|0] в месяц)\\n§HЦвет решения — группа: §RАрмия§! §YСнаряжение§! §GЭкономика§! §BНаука§! §OПолитика§!§!\\nКазуалы не работают, но у них всё есть. Никто не знает, откуда. Казуалы и не спрашивают. Вера в то, что всё случится само: чем больше казуалов верят, тем чаще оно действительно случается. Внутренняя Казуальность: [?ktits_kaz_inner|0] %. [GetKtitsKazLate]")
@@ -1194,10 +1195,10 @@ ktits_kaz_accept_category = {{
     ktits_kaz_accept = {{
         icon = generic_propaganda
         visible = {{
-            ktits_is_kazualia = yes
+            ktits_kaz_casual_government = yes
         }}
         target_root_trigger = {{
-            ktits_is_kazualia = yes
+            ktits_kaz_casual_government = yes
         }}
         target_trigger = {{
             FROM = {{
@@ -1434,6 +1435,7 @@ w("common/on_actions/ktits_kazualia_on_actions.txt", """on_actions = {
             }
             if = {
                 limit = { ktits_is_kazualia = yes }
+                if = { limit = { NOT = { has_government = casuality } has_idea = ktits_eco_casual_society } add_ideas = civilian_economy }
                 ktits_kaz_monthly = yes
             }
         }

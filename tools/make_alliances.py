@@ -523,6 +523,10 @@ ktits_ally_track = {
 	}
 
 """)
+    # Membership requests use the native diplomatic action instead of a decision.
+    request_start = d.index("\tktits_ally_request = {")
+    course_start = d.index("\tktits_ally_course = {", request_start)
+    d = d[:request_start] + d[course_start:]
     effects = {
         "drills": "\t\t\tarmy_experience = 10\n",
         "scientists": "\t\t\tcustom_effect_tooltip = ktits_ally_tt_for2\n\t\t\thidden_effect = {\n\t\t\t\tadd_to_variable = { var = ktits_spec_foreign value = 2 }\n\t\t\t\tktits_education_update = yes\n\t\t\t}\n",
@@ -534,6 +538,9 @@ ktits_ally_track = {
     }
     d += ("\tktits_ally_leave = {\n\t\ticon = generic_propaganda\n\t\tvisible = {\n\t\t\tis_in_faction = yes\n\t\t\tis_faction_leader = no\n\t\t\tis_subject = no\n\t\t}\n\t\tavailable = {\n\t\t\tis_in_faction = yes\n\t\t\tis_faction_leader = no\n\t\t\tis_subject = no\n\t\t}\n"
           "\t\tcost = 25\n\t\tdays_re_enable = 30\n\t\tfire_only_once = no\n\t\tcomplete_effect = {\n\t\t\tktits_ally_news_leave = yes\n\t\t\tleave_faction = yes\n\t\t}\n\t\tai_will_do = {\n\t\t\tbase = 0\n\t\t\tmodifier = {\n\t\t\t\tadd = 2\n\t\t\t\thas_country_flag = ktits_ally_alien\n\t\t\t}\n\t\t}\n\t}\n\n")
+    # Leaving is also handled by the normal diplomacy button.
+    leave_start = d.index("\tktits_ally_leave = {")
+    d = d[:leave_start]
     for key, name, txt, cost, cd, tag in COOP:
         delta = "p10" if tag == "fund" else "p5"
         d += (f"\t{key} = {{\n\t\ticon = generic_propaganda\n\t\tvisible = {{\n\t\t\tis_in_faction = yes\n\t\t\tNOT = {{ ktits_ally_in_kaz = yes }}\n\t\t}}\n"
@@ -696,14 +703,14 @@ def replace_block(text, key, new):
     return text[:m.start()] + new + text[block_end(text, m.start()):], True
 
 DIPLO = {
-    "DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER": "custom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_diplo_blocked\n\t\talways = no\n\t}",
+    "DIPLOMACY_JOIN_FACTION_ENABLE_TRIGGER": "is_subject = no\n\tNOT = { ktits_ally_barred = yes }\n\tFROM = { is_faction_leader = yes NOT = { ktits_ally_barred = yes } ktits_ally_tension_ok = yes }\n\tOR = { NOT = { has_government = casuality } FROM = { has_government = casuality } }\n\tOR = { ktits_ally_group_match = yes ktits_ally_common_enemy = yes }\n\tif = { limit = { original_tag = AFR } ktits_kytai_alliance_entry_ok = yes }",
     # the vanilla button "Пригласить в альянс" (this = the inviter, FROM = the invited): the leader invites a free independent country of the same ideology group or with a common enemy, if the world tension allows; the vanilla AI acceptance stays
     "DIPLOMACY_OFFER_JOIN_FACTION_ENABLE_TRIGGER": ("is_faction_leader = yes\n\tFROM = {\n\t\tis_in_faction = no\n\t\tis_subject = no\n\t\tNOT = { ktits_ally_barred = yes }\n\t\tif = { limit = { original_tag = AFR } custom_trigger_tooltip = { tooltip = ktits_ally_kytai_entry_tt ktits_kytai_alliance_entry_ok = yes } }\n\t}\n"
                                                     "\tcustom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_tension_tt\n\t\tktits_ally_tension_ok = yes\n\t}\n"
                                                     "\tcustom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_invite_match_tt\n\t\tktits_ally_invite_match = yes\n\t}"),
     "DIPLOMACY_LEAVE_FACTION_ENABLE_TRIGGER": ("if = {\n\t\tlimit = {\n\t\t\thas_game_rule = {\n\t\t\t\trule = allow_leave_faction\n\t\t\t\toption = BLOCKED\n\t\t\t}\n\t\t}\n\t\tcustom_trigger_tooltip = {\n\t\t\ttooltip = RULE_ALLOW_LEAVE_FACTION_BLOCKED_TOOLTIP\n\t\t\talways = no\n\t\t}\n\t}\n"
                                                "\tif = {\n\t\tlimit = { is_subject = yes }\n\t\tcustom_trigger_tooltip = {\n\t\t\ttooltip = ktits_ally_puppet_leave\n\t\t\talways = no\n\t\t}\n\t}\n"
-                                               "\tcustom_trigger_tooltip = {\n\t\ttooltip = ktits_ally_leave_by_decision\n\t\talways = no\n\t}"),
+                                               ""),
     "DIPLOMACY_KICK_FROM_FACTION_ENABLE_TRIGGER": ("if = {\n\t\tlimit = {\n\t\t\thas_game_rule = {\n\t\t\t\trule = allow_kick_faction\n\t\t\t\toption = BLOCKED\n\t\t\t}\n\t\t}\n\t\tcustom_trigger_tooltip = {\n\t\t\ttooltip = RULE_KICK_FROM_FACTION_BLOCKED_TOOLTIP\n\t\t\talways = no\n\t\t}\n\t}\n"
                                                  "\tif = {\n\t\tlimit = { FROM = { is_subject = yes } }\n\t\tcustom_trigger_tooltip = {\n\t\t\ttooltip = ktits_ally_puppet_kick\n\t\t\talways = no\n\t\t}\n\t}"),
 }

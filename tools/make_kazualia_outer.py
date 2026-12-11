@@ -319,7 +319,7 @@ for t in SLOT_TAGS:
              f"    every_owned_state = {{\n        limit = {{ has_state_flag = ktits_kz_pick }}\n        clr_state_flag = ktits_kz_pick\n        add_core_of = {t}\n        transfer_state_to = {t}\n    }}\n"
              f"    transfer_units_fraction = {{\n        target = {t}\n        size = 0.5\n        army_ratio = 0.5\n        navy_ratio = 0\n        air_ratio = 0\n        stockpile_ratio = 0.5\n    }}\n"
              f"    {t} = {{\n        set_variable = {{ var = ktits_kz_d value = PREV.ktits_kz_d }}\n        ktits_kz_rebel_setup_{t} = yes\n        clear_variable = ktits_kz_d\n    }}\n"
-             f"    if = {{\n        limit = {{ has_country_flag = ktits_kz_ext_raise }}\n        {KAZ} = {{ puppet = {{ target = {t} end_wars = no }} }}\n        {t} = {{ ktits_kz_join_wars = yes }}\n    }}\n"
+             f"    if = {{\n        limit = {{ has_country_flag = ktits_kz_ext_raise {KAZ} = {{ has_government = casuality }} }}\n        {KAZ} = {{ puppet = {{ target = {t} end_wars = no }} }}\n        {t} = {{ ktits_kz_join_wars = yes }}\n    }}\n"
              f"    set_variable = {{ var = ktits_kz_slot value = {t[1:]} }}\n}}\n\n")
 choose = "".join(f"        {'if' if i == 0 else 'else_if'} = {{\n            limit = {{ {t} = {{ exists = no }} }}\n            ktits_kz_make_{t} = yes\n        }}\n" for i, t in enumerate(SLOT_TAGS))
 join = f"""# scope = the rebel country (puppet of Kazualia): enters the wars of Kazualia on its side [uncertain: add_to_war per enemy]; the war with the target was declared at creation
@@ -445,7 +445,7 @@ mon += """    # "Болото Кипит" replaces the Durmanische (ktits_durm_c
     if = { limit = { has_idea = ktits_kaz_boil } ktits_kz_no_durm = yes }
     # "Болото Утихло" (Kazualia): +10 % to the Faith growth [uncertain: the gain is read after ktits_kaz_monthly of make_kazualia.py, the order of on_monthly blocks is not fixed]
     if = {
-        limit = { has_idea = ktits_kaz_boil_done check_variable = { var = ktits_kaz_faith_gain value = 0 compare = greater_than } }
+        limit = { has_government = casuality has_idea = ktits_kaz_boil_done check_variable = { var = ktits_kaz_faith_gain value = 0 compare = greater_than } }
         set_temp_variable = { kz_bd = ktits_kaz_faith_gain }
         multiply_temp_variable = { kz_bd = 0.1 }
         add_to_variable = { var = ktits_kaz_faith value = kz_bd }
@@ -672,7 +672,7 @@ cat = """ktits_kaz_inner_category = {
     picture = GFX_decision_cat_picture_ktits_casuality
     scripted_gui = ktits_kin_ui
     visible = {
-        ktits_is_kazualia = yes
+        ktits_kaz_casual_government = yes
     }
 }
 
@@ -681,7 +681,7 @@ ktits_kaz_outer_category = {
     picture = GFX_decision_cat_picture_ktits_casuality
     scripted_gui = ktits_kout_ui
     visible = {
-        ktits_is_kazualia = yes
+        ktits_kaz_casual_government = yes
         has_country_flag = ktits_kaz_f_outer
     }
 }
@@ -846,7 +846,7 @@ CD = lambda f_: f"""            custom_trigger_tooltip = {{
                 NOT = {{ has_country_flag = {f_} }}
             }}
 """
-OUT_VIS = "visible = {\n            ktits_is_kazualia = yes\n            has_country_flag = ktits_kaz_f_outer\n        }"
+OUT_VIS = "visible = {\n            ktits_kaz_casual_government = yes\n            has_country_flag = ktits_kaz_f_outer\n        }"
 # AI of the Great Casuality path acts on weak bordering countries first (docs/mechanics/Kazualia.md, "ИИ Внешней Казуальности"):
 # neighbour x3; weaker than Kazualia (army strength ratio, [uncertain] direction of strength_ratio) x2; target scale 50+ x2; far or strong x0.2
 AIT = ("\n            modifier = { factor = 3 has_country_flag = ktits_kaz_great FROM = { is_neighbor_of = ROOT } }"
@@ -1070,7 +1070,7 @@ w("common/on_actions/ktits_kazualia_outer_on_actions.txt", """on_actions = {
         effect = {
             ktits_kz_rebel_monthly = yes
             if = {
-                limit = { ktits_is_kazualia = yes }
+                limit = { ktits_kaz_casual_government = yes }
                 ktits_kaz_outer_update = yes
                 ktits_kz_civwar_check = yes
             }

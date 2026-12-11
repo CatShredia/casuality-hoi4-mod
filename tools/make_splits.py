@@ -180,7 +180,7 @@ if __name__ == "__main__":
         eff += ("ktits_release_%s = {\n\tif = {\n\t\tlimit = { ktits_splits_enabled = yes NOT = { country_exists = " + t + " } }\n%s"
                 "\t\tif = {\n\t\t\tlimit = { country_exists = %s }\n\t\t\t%s = {\n\t\t\t\tset_country_flag = ktits_casuality_fallen\n\t\t\t\tset_variable = { var = ktits_casuality value = 100 }\n"
                 "\t\t\t\tset_politics = { ruling_party = casuality }\n\t\t\t\tadd_popularity = { ideology = casuality popularity = 0.5 }\n\t\t\t}\n"
-                "\t\t\tif = {\n\t\t\t\tlimit = { country_exists = %s }\n\t\t\t\t%s = { puppet = %s }\n\t\t\t}\n\t\t}\n\t}\n}\n\n") % (t, moves, t, t, KAZ, KAZ, t)
+                "\t\t\tif = {\n\t\t\t\tlimit = { country_exists = %s %s = { has_government = casuality } }\n\t\t\t\t%s = { puppet = %s }\n\t\t\t}\n\t\t}\n\t}\n}\n\n") % (t, moves, t, t, KAZ, KAZ, KAZ, t)
     # ladder of 1 % buckets: transfer_units_fraction ratios are constants (vanilla never passes variables there)
     lad = "# gives the recipient (event target ktits_split_target; parametrised scripted effects with $T$ failed to parse in game) the share ktits_sp_ratio (0..1, rounded to 1 %) of army, navy, air and stockpile of the current country; unit leaders stay\nktits_split_share = {\n"
     for k in range(100, 0, -1):
