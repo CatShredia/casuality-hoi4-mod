@@ -136,13 +136,35 @@ for eid, (t_, sp, d_) in EV.items():
     evt += f"country_event = {{\n    id = ktits_soviet.{eid}\n    title = ktits_soviet.{eid}.t\n    desc = ktits_soviet.{eid}.d\n    picture = GFX_report_event_generic_factory\n    is_triggered_only = yes\n    option = {{\n        name = ktits_soviet.{eid}.a\n"
     if sp: evt += f"        add_ideas = {P}sp_{sp}\n"
     evt += "    }\n}\n\n"
+for eid, title, description in (
+    (70, "Ночной доклад", "В кабинете спорят четыре голоса. Утром на столе лежит только один доклад, подписанный четырежды."),
+    (71, "Спор в Политбюро", "Пименов начал спорить с Политбюро, затем с собой. Политбюро молча ждёт, кто победит."),
+    (72, "Записка без подписи", "На столе лежит записка без подписи. Почерк знакомый, но Генсек помнит сразу четыре варианта."),
+):
+    prefix = f"ktits_soviet.{eid}"
+    add(prefix + ".t", title); add(prefix + ".d", description)
+    evt += (f"country_event = {{\n    id = {prefix}\n    title = {prefix}.t\n    desc = {prefix}.d\n"
+            f"    picture = GFX_report_event_generic_factory\n    is_triggered_only = yes\n"
+            f"    trigger = {{ ktits_is_soviet = yes has_country_flag = {P}para_on NOT = {{ has_country_flag = {P}pers_won }} }}\n")
+    for k, label in (("auto", "Послушать самодержца"), ("soft", "Послушать мягкого коммуниста"),
+                     ("hard", "Послушать жёсткого коммуниста"), ("schizo", "Послушать искателя заговоров")):
+        add(prefix + "." + k, label)
+        add(prefix + "." + k + "_tt", label.replace("Послушать", "Влияние:") + " §G+5§!")
+        evt += (f"    option = {{ name = {prefix}.{k} custom_effect_tooltip = {prefix}.{k}_tt add_to_variable = {{ var = {P}p_{k} value = 5 }} "
+                f"clamp_variable = {{ var = {P}p_{k} min = 0 max = 100 }} }}\n")
+    add(prefix + ".calm", "Отложить спор и отдохнуть")
+    add(prefix + ".calm_tt", "Паранойя: §G−5§!")
+    evt += (f"    option = {{ name = {prefix}.calm custom_effect_tooltip = {prefix}.calm_tt add_to_variable = {{ var = {P}paranoia value = -5 }} "
+            f"clamp_variable = {{ var = {P}paranoia min = 0 max = 100 }} }}\n}}\n\n")
 w("events/ktits_soviet_mech_events.txt", evt)
 
 # ---------------- decisions ----------------
 CATS = {"integrity": ("Целостность Союза", "ktits_is_soviet = yes"), "paranoia": ("Паранойя Пименова", f"ktits_is_soviet = yes\n        has_country_flag = {P}para_on"),
+        "excavation": ("Раскопки под Ваньградом", f"ktits_is_soviet = yes\n        has_completed_focus = {P}ch1"),
         "balance": ("Баланс Пименов — Партия", "ktits_is_soviet = yes"), "church": ("Церковь Древнего Динозавра", f"ktits_is_soviet = yes\n        has_idea = {P}sp_church"),
         "export": ("Коммунизм на экспорт", f"ktits_is_soviet = yes\n        has_country_flag = {P}export_on")}
 CDESC = {"integrity": "Целостность Союза: §Y[?ktits_sov_integrity]§! из 100. Союз держится на съездах, рельсах и печатях. Если печати кончатся, разойдутся и республики.",
+         "excavation": "Под Ваньградом обнаружены окаменелости. Разметьте раскоп, поднимите находки и откройте зал для посетителей.",
          "paranoia": "Паранойя Генсека: §Y[?ktits_sov_paranoia]§!. Личности: Самодержец §Y[?ktits_sov_p_auto]§!, Мягкий §Y[?ktits_sov_p_soft]§!, Жёсткий §Y[?ktits_sov_p_hard]§!, Шиз §Y[?ktits_sov_p_schizo]§!. Чья личность дойдёт до 100, тот и правит.",
          "balance": "Баланс сил Пименов — Партия показан панелью ниже (механика «Баланс сил» игры, как у Италии). Пленум спорит с Генсеком: кто громче, тот и прав.",
          "church": "Покаяние мира: §Y[?ktits_sov_repent]§! из 100. Кости ящеров ждут, когда мир признает вину.",
@@ -186,8 +208,22 @@ D("balance", "dc_plenum", "Пленум ЦК", "Пленум собрался и
 D("balance", "dc_order", "Личный приказ Генсека", "Генсек написал приказ собственной рукой. Рука дрожала, приказ нет.", 60, 60, BV(0.15))
 D("balance", "dc_politburo", "Обновить Политбюро", "В Политбюро заменили троих. Остальные пересели ближе к выходу.", 80, 90, BV(-0.1) + V("paranoia", 3))
 CH = f"has_idea = {P}sp_church"
+DIG = f"has_completed_focus = {P}ch1"
+add("ktits_sov_excavation_repent_tt", "Покаяние мира: §G+2§!")
+for _flag, _label in (("dig_survey_done", "Раскоп размечен"), ("dig_recover_done", "Окаменелости подняты"),
+                      ("dig_hall_done", "Зал находок открыт"), ("cd_dig_survey", "Разметка раскопа недоступна"),
+                      ("cd_dig_recover", "Подъём окаменелостей недоступен"), ("cd_dig_hall", "Открытие зала недоступно")):
+    add(P + _flag, _label)
+D("excavation", "dig_survey", "Разметить раскоп", "Землекопы натянули верёвки вокруг находки. Кость оказалась длиннее верёвки, и границы пришлось пересмотреть.", 50, 1,
+  "set_country_flag = ktits_sov_dig_survey_done\ncustom_effect_tooltip = ktits_sov_excavation_repent_tt\n" + V("repent", 2),
+  "NOT = { has_country_flag = ktits_sov_dig_survey_done }", vis=DIG)
+D("excavation", "dig_recover", "Поднять окаменелости", "Кости поднимают медленно: каждый хочет помочь, но никто не хочет первым объяснять, если что-нибудь сломается.", 75, 1,
+  "set_country_flag = ktits_sov_dig_recover_done\nadd_popularity = { ideology = theology popularity = 0.05 }\n",
+  "has_country_flag = ktits_sov_dig_survey_done NOT = { has_country_flag = ktits_sov_dig_recover_done }", vis=DIG)
+D("excavation", "dig_hall", "Открыть зал находок", "В зале выставили кости и поставили скамейки. Посетители спорят, кого здесь раньше было больше: ящеров или чиновников.", 100, 1,
+  "set_country_flag = ktits_sov_dig_hall_done\nadd_stability = 0.03\n",
+  "has_country_flag = ktits_sov_dig_recover_done NOT = { has_country_flag = ktits_sov_dig_hall_done }", vis=DIG)
 D("church", "dc_preach", "Проповедь у костей", "Священник читает проповедь над рёбрами ящера. Прихожане стоят молча: так ближе к костям.", 50, 20, "add_popularity = { ideology = theology popularity = 0.07 }\n", vis=CH)
-D("church", "dc_dig", "Раскопки для веры", "Землекопы раскапывают всё новые кости. Верующим достаточно одной, но она, как водится, неполная.", 60, 60, V("repent", 2) + "random_owned_controlled_state = { limit = { impassable = no } add_extra_state_shared_building_slots = 1 add_building_construction = { type = industrial_complex level = 1 instant_build = yes } }\n", f"has_completed_focus = {P}ch1", vis=CH)
 D("church", "dc_letters", "Письмо в чужие столицы", "Письма с костью в конверте. Адресаты вскрывают, читают и надолго задумываются.", 100, 60, "FROM = { add_popularity = { ideology = theology popularity = 0.05 } }\n" + V("repent", 2),
   f"has_completed_focus = {P}ch6", target=f"exists = yes\n                NOT = {{ original_tag = {SOV} }}\n                NOT = {{ has_idea = ktits_eternal_neutrality }}", vis=CH)
 D("church", "dc_confess", "Исповедь Кормчего", "Кормчий кается вслух перед страной, и страна не знает, куда смотреть.", 80, 120, V("repent", 10) + "add_stability = -0.05\n", vis=CH)
@@ -246,12 +282,31 @@ BARS = {"integrity": ("ktits_sint", "ktits_sov_integrity", 0, 5, "Целостн
 sg, gg = "", ""
 for k, (pre, var, lo, step, lab) in BARS.items():
     trg = "".join(f"            {pre}_seg_{i}_visible = {{\n                check_variable = {{ var = {var} value = {lo + i * step} compare = greater_than_or_equals }}\n            }}\n" for i in range(1, SEG_N + 1))
+    if k == "paranoia":
+        for person in ("auto", "soft", "hard", "schizo"):
+            for i in range(1, SEG_N + 1):
+                trg += (f"            {pre}_{person}_seg_{i}_visible = {{ check_variable = "
+                        f"{{ var = {P}p_{person} value = {i * 5} compare = greater_than_or_equals }} }}\n")
     sg += f"    {pre}_ui = {{\n        context_type = decision_category\n        window_name = \"{pre}_ui_window\"\n\n        triggers = {{\n{trg}        }}\n    }}\n\n"
-    g = f"    containerWindowType = {{\n        name = \"{pre}_ui_window\"\n        position = {{ x = 0 y = 0 }}\n        size = {{ width = 100% height = 50 }}\n        clipping = no\n\n"
+    height = 218 if k == "paranoia" else 50
+    g = f"    containerWindowType = {{\n        name = \"{pre}_ui_window\"\n        position = {{ x = 0 y = 0 }}\n        size = {{ width = 100% height = {height} }}\n        clipping = no\n\n"
     g += f"        instantTextBoxType = {{\n            name = \"{pre}_label\"\n            position = {{ x = {BAR_X} y = 2 }}\n            font = \"hoi_16mbs\"\n            text = \"{pre}_bar_label\"\n            format = left\n            maxHeight = 18\n        }}\n\n"
     g += f"        iconType = {{\n            name = \"{pre}_frame\"\n            spriteType = \"GFX_ktits_cas_bar_frame\"\n            position = {{ x = {BAR_X} y = 22 }}\n            pdx_tooltip = \"{pre}_bar_tt\"\n        }}\n\n"
     for i in range(1, SEG_N + 1):
         g += f"        iconType = {{\n            name = \"{pre}_seg_{i}\"\n            spriteType = \"GFX_ktits_cas_seg_{(i - 1) // 5 + 1}\"\n            position = {{ x = {BAR_X + 3 + (i - 1) * (SEG_W + GAP)} y = 25 }}\n        }}\n"
+    if k == "paranoia":
+        for row, (person, label) in enumerate((("auto", "Самодержец"), ("soft", "Мягкий коммунист"),
+                                                ("hard", "Жёсткий коммунист"), ("schizo", "Шиз"))):
+            y = 50 + row * 42
+            name = f"{pre}_{person}"
+            add(name + "_label", f"{label}: [?{P}p_{person}|0] / 100")
+            g += (f"        instantTextBoxType = {{ name = \"{name}_label\" position = {{ x = {BAR_X} y = {y} }} "
+                  f"font = \"hoi_16mbs\" text = \"{name}_label\" format = left maxHeight = 18 }}\n")
+            g += (f"        iconType = {{ name = \"{name}_frame\" spriteType = \"GFX_ktits_cas_bar_frame\" "
+                  f"position = {{ x = {BAR_X} y = {y + 18} }} }}\n")
+            for i in range(1, SEG_N + 1):
+                g += (f"        iconType = {{ name = \"{name}_seg_{i}\" spriteType = \"GFX_ktits_cas_seg_{(i - 1) // 5 + 1}\" "
+                      f"position = {{ x = {BAR_X + 3 + (i - 1) * (SEG_W + GAP)} y = {y + 21} }} }}\n")
     gg += g + "    }\n\n"
     add(f"{pre}_bar_label", f"{lab}: [?{var}|0]"); add(f"{pre}_bar_tt", "Каждое деление — " + (f"{step}" ) + " пунктов шкалы.")
 w("common/scripted_guis/ktits_soviet.txt", "scripted_gui = {\n\n" + sg + "}\n")

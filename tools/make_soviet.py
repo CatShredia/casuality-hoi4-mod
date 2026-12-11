@@ -143,7 +143,7 @@ F = []   # (id, doc key, branch, prerequisites [OR groups], exclusive ids, avail
 def fc(i, key, br, pre, excl, avail, rew, flt=POL, icon="GFX_goal_generic_political_pressure", ai=60): F.append((i, key, br, pre, excl, avail, rew, flt, icon, ai))
 CASUAL = f"NOT = {{ has_country_flag = {P}casual_path }}"
 # --- Паранойя
-fc("p0", "Бессонные ночи", "para", [], [], "has_government = communism", flag(P + "para_on") + tip(P + "tt_para_on", "Запускает механику Паранойи: шкала, личности и решения категории «Паранойя Пименова»"), ai=5000)
+fc("p0", "Бессонные ночи", "para", [], [], "has_government = communism", flag(P + "para_on") + tip(P + "tt_para_on", "Запускает борьбу личностей: панель и решения в категории «Паранойя Пименова»") + "hidden_effect = { " + " ".join(f"country_event = {{ id = ktits_soviet.{eid} days = {days} }}" for eid, days in ((70, 60), (71, 150), (72, 240))) + " }\n", ai=5000)
 for k, nm in (("pa", "Самодержец"), ("ps", "Мягкий коммунист"), ("ph", "Жёсткий коммунист"), ("pz", "Шиз")):
     key = {"pa": "auto", "ps": "soft", "ph": "hard", "pz": "schizo"}[k]
     fc(k, nm, "para", [["p0"]], [x for x in ("pa", "ps", "ph", "pz", "pb") if x != k], None, PERS(key, 20) + flag(P + "pf_" + key), ai=40)
@@ -190,7 +190,7 @@ fc("k6", "Раздел ради покоя", "p_k1", [["k5"]], [], None,
 fc("k7", "Перехват титула", "p_k1", [["k4"]], ["k5"], None, f"{KAZ} = {{ add_to_variable = {{ var = ktits_kaz_inner value = -10 }} }}\n" + tip(P + "tt_title", "Внутренняя Казуальность Казуалии: §G−10§!") + OP(KAZ, -50), ai=100)
 fc("k8", "Борьба за титул", "p_k1", [["k7"]], [], None, tip(P + "tt_indep", "Война за независимость от Казуалии [uncertain: освобождение марионетки]") + f"{KAZ} = {{ end_puppet = {SOV} }}\n" + spirit("arkho_claim", "Претензия на титул", "Союз потребовал титул Священного-Архо-Казуала и получил в ответ длинный зевок.", {"war_support_factor": 0.1}), ai=100)
 # --- Церковь Древнего Динозавра
-fc("ch1", "Кости под Ваньградом", "church", [["u3"]], [], None, pop("theology", 5) + tip(P + "tt_dig", "Открывает решение «Раскопки для веры» [следующая фаза]"), ai=150)
+fc("ch1", "Кости под Ваньградом", "church", [["u3"]], [], None, pop("theology", 5) + tip(P + "tt_dig", "Открывает решения о раскопках окаменелостей"), ai=150)
 fc("ch2", "Вина Иоанна", "church", [["ch1"]], [], None, pop("theology", 10) + stab(-5), ai=150)
 fc("ch3", "Церковь Древнего Динозавра", "church", [["ch2"]], [], None, pop("theology", 10) + spirit("church", "Церковь Древнего Динозавра", "Первая служба прошла над костями. Прихожане молчали, потому что ящеры тоже не говорили.", {"stability_factor": 0.1, "political_power_gain": -0.1}), ai=150)
 fc("ch4", "Храмы-скелеты", "church", [["ch3"]], [], None, civ(3) + pop("theology", 10), ai=150)
@@ -260,7 +260,11 @@ fc("e3", "Великие социалистические стройки", "eco"
 fc("e4", "Электрификация", "eco", [["e1"]], [], None, spirit("electric", "Электрификация", "Лампочки Ильича горят над каждой избой. Избы удивлены.", {"industrial_capacity_factory": 0.05}), IND, IC, 20)
 fc("e5", "Урурская индустрия", "eco", [["e4"]], [], None, mil(2), IND, IC, 20)
 fc("e6", "Колхозы Росской Равнины", "eco", [["e2"]], [], None, spirit("kolkhoz", "Колхозы Росской Равнины", "Поля общие, урожай общий, споры о том, чей он, тоже общие.", {"consumer_goods_factor": -0.05, "conscription_factor": 0.01}), IND, IC, 20)
-fc("e7", "Сибирские недра", "eco", [["e5"]], [], None, tip(P + "tt_res", "Нефть, хром и вольфрам +4 каждого [uncertain: ключ ресурсов]"), IND, IC, 20)
+fc("e7", "Сибирские недра", "eco", [["e5"]], [], None,
+   tip(P + "tt_res", "Нефть, хром и вольфрам: +4 каждого в случайном подконтрольном штате")
+   + "hidden_effect = { random_owned_controlled_state = { limit = { impassable = no } "
+   + "add_resource = { type = oil amount = 4 } add_resource = { type = chromium amount = 4 } "
+   + "add_resource = { type = tungsten amount = 4 } } }\n", IND, IC, 20)
 # --- Армия
 AI_ = "GFX_goal_generic_army_tanks"
 fc("ar1", "Красная армия после войны", "army", [], [], None, "army_experience = 25\n", ARM, AI_, 3)
@@ -273,7 +277,10 @@ fc("ar7", "Штурмовики", "army", [["ar6"]], [], None, "add_tech_bonus =
 fc("ar8", "Дальние бомбардировщики", "army", [["ar7"]], [], None, "add_tech_bonus = { name = ktits_sov_bomb bonus = 0.5 uses = 1 category = cat_strategic_bomber }\n", ARM, AI_, 3)
 fc("ar9", "Флот двух морей", "army", [["ar1"]], [], None, "random_owned_controlled_state = { limit = { is_coastal = yes } add_building_construction = { type = dockyard level = 1 instant_build = yes } }\n", ARM, AI_, 3)
 fc("ar10", "Синее и Кряхтское море", "army", [["ar9"]], [], None, "add_tech_bonus = { name = ktits_sov_dd bonus = 0.5 uses = 1 category = dd_tech }\n", ARM, AI_, 3)
-fc("ar11", "Северный флот", "army", [["ar10"]], [], None, "random_owned_controlled_state = { limit = { is_coastal = yes } }\n", ARM, AI_, 3)
+fc("ar11", "Северный флот", "army", [["ar10"]], [], None,
+   tip(P + "tt_northern_fleet", "Морская база: +2 уровня в случайном подконтрольном прибрежном штате")
+   + "hidden_effect = { random_owned_controlled_state = { limit = { is_coastal = yes } "
+   + "add_building_construction = { type = naval_base level = 2 instant_build = yes } } }\n", ARM, AI_, 3)
 # --- Спасение экономики (Экономический блок)
 KTAGS = "OR = { " + " ".join(f"original_tag = {t}" for t in PARTS) + " }"
 def OPK(v, key, r):
@@ -302,8 +309,9 @@ FIDS = {f[0] for f in F}
 assert len(FIDS) == len(F)
 
 # ---------------- layout ----------------
-BASE = {"para": 0, "root": 40, "p_u1": 10, "church": 20, "p_r1": 30, "p_m1": 50, "p_t1": 60, "p_k1": 70, "p_f1": 80, "anti": 90,
-        "ext": 100, "rescue": 152, "rub_a": 110, "rub_d": 115, "rub_c": 120, "rub_k": 126, "rub_y": 130, "rub_f": 160, "rub_g": 164, "rub_m": 168, "rub_h": 172, "rub_s": 176, "eco": 136, "army": 144}
+BRANCH_ORDER = ("p_u1", "church", "p_r1", "p_m1", "para", "p_t1", "p_k1", "p_f1", "anti",
+                "ext", "rub_a", "rub_d", "rub_c", "rub_k", "rub_y", "rub_f", "rub_g",
+                "rub_m", "rub_h", "rub_s", "rescue", "eco", "army")
 byid = {f[0]: f for f in F}
 depth = {}
 def dep(i):
@@ -312,18 +320,66 @@ def dep(i):
     depth[i] = 0 if not ps else 1 + max(dep(p) for p in ps)
     return depth[i]
 for i in byid: dep(i)
-cursor = {}
-POS = {}
-for f in F:   # F order is stable: siblings at one depth go left to right
-    i, br = f[0], f[2]
-    k = (br, depth[i]); n = cursor.get(k, 0); cursor[k] = n + 1
-    POS[i] = (BASE[br] + n, depth[i])
-# the root of the paths sits above the six path roots; the paths hang off one row (depth 1 = y 1)
-ROOT_X = POS["cong"][0]
+cursor, POS, starts = {}, {}, {}
+offset = 0
+for br in BRANCH_ORDER:
+    members = [f for f in F if f[2] == br and f[0] != "p0"]
+    starts[br] = offset
+    counts = {}
+    for f in members:
+        counts[depth[f[0]]] = counts.get(depth[f[0]], 0) + 1
+    width = max(counts.values(), default=1)
+    for f in members:
+        i = f[0]
+        k = (br, depth[i]); n = cursor.get(k, 0); cursor[k] = n + 1
+        POS[i] = (offset + 2 * n, depth[i])
+    offset += 2 * width + 2
+# Centre the common roots over their descendants without moving any branch.
+cong_x = (starts["p_u1"] + starts["p_f1"]) // 4 * 2
+while any(y == depth["cong"] and abs(x - cong_x) < 2 for x, y in POS.values()):
+    cong_x += 2
+POS["cong"] = (cong_x, depth["cong"])
+POS["p0"] = (starts["para"] + 4, depth["p0"])
+# Place converging focuses between their prerequisite branches when the row has room.
+for i, _, _, groups, *_ in sorted(F, key=lambda item: depth[item[0]]):
+    parents = [parent for group in groups for parent in group]
+    if len(parents) < 2:
+        continue
+    y = POS[i][1]
+    desired = round(sum(POS[parent][0] for parent in parents) / len(parents))
+    occupied = [x for other, (x, row) in POS.items() if other != i and row == y]
+    candidates = sorted(range(max(0, desired - 12), min(offset, desired + 12) + 1),
+                        key=lambda x: (abs(x - desired), x))
+    for x in candidates:
+        if all(abs(x - other) >= 2 for other in occupied):
+            POS[i] = (x, y)
+            break
+assert set(POS) == FIDS
+assert all(abs(x - x2) >= 2 for i, (x, y) in POS.items()
+           for j, (x2, y2) in POS.items() if i != j and y == y2)
 
 def fid(i): return P + i
-out = (f"focus_tree = {{\n    id = {P}focus\n    country = {{\n        factor = 0\n        modifier = {{\n            add = 100\n            original_tag = {SOV}\n        }}\n    }}\n"
-       f"    default = no\n    reset_on_civilwar = no\n    continuous_focus_position = {{ x = 40 y = 1250 }}\n    initial_show_position = {{\n        focus = {P}cong\n    }}\n\n")
+PATH_FILTERS = {
+    "p_u1": ("UNTHINKABLE", "Немыслимый вариант", "church_authority.dds"),
+    "p_r1": ("REFORMS", "Политические реформы", "congress_icon.dds"),
+    "p_m1": ("SOFT", "Мягкий коммунизм", "stability_icon.dds"),
+    "p_t1": ("HARD", "Тоталитарный коммунизм", "pol_violence.dds"),
+    "p_k1": ("CASUAL", "Казуальный путь", "autonomy_icon.dds"),
+    "p_f1": ("AUTOCRACY", "Самодержавный курс", "war_support_icon.dds"),
+}
+PATH_FILTERS["church"] = PATH_FILTERS["p_u1"]
+filter_defs = {suffix: (name, texture) for suffix, name, texture in PATH_FILTERS.values()}
+out = "search_filter_prios = {\n" + "".join(
+    f"    FOCUS_FILTER_KTITS_SOV_{suffix} = {950 - n}\n" for n, suffix in enumerate(filter_defs)
+) + "}\n\n"
+out += (f"focus_tree = {{\n    id = {P}focus\n    country = {{\n        factor = 0\n        modifier = {{\n            add = 100\n            original_tag = {SOV}\n        }}\n    }}\n"
+       f"    default = no\n    reset_on_civilwar = no\n    continuous_focus_position = {{ x = 40 y = 2300 }}\n    initial_show_position = {{\n        focus = {P}cong\n    }}\n\n")
+gfx_filters = "spriteTypes = {\n"
+for suffix, (name, texture) in filter_defs.items():
+    add("FOCUS_FILTER_KTITS_SOV_" + suffix, name)
+    gfx_filters += (f'    spriteType = {{ name = "GFX_FOCUS_FILTER_KTITS_SOV_{suffix}" '
+                    f'textureFile = "gfx/interface/focusview/filter/{texture}" }}\n')
+w("interface/ktits_soviet_focus_filters.gfx", gfx_filters + "}\n")
 AIPF = {"ps": ("DEFAULT", "HISTORICAL", "REFORMS"), "ph": ("HARD_COMM",), "pa": ("FASCISM",), "pz": ("UNTHINKABLE", "CASUAL")}   # the AI takes only the personality focus of its path
 RULE = {"m1": "HISTORICAL", "r1": "REFORMS", "t1": "HARD_COMM", "u1": "UNTHINKABLE", "f1": "FASCISM", "k1": "CASUAL"}
 for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
@@ -332,7 +388,15 @@ for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
     for grp in pre: s += "        prerequisite = { " + " ".join(f"focus = {fid(g)}" for g in grp) + " }\n"
     if excl: s += "        mutually_exclusive = { " + " ".join(f"focus = {fid(g)}" for g in excl) + " }\n"
     x, y = POS[i]
-    s += f"        x = {x}\n        y = {y}\n        cost = {max(1, days // 7)}\n        search_filters = {{ {flt} }}\n"
+    filters = {flt}
+    if br in PATH_FILTERS:
+        filters.add("FOCUS_FILTER_KTITS_SOV_" + PATH_FILTERS[br][0])
+    if "add_stability" in rew: filters.add("FOCUS_FILTER_STABILITY")
+    if "add_war_support" in rew: filters.add("FOCUS_FILTER_WAR_SUPPORT")
+    if "add_tech_bonus" in rew or "add_doctrine_cost_reduction" in rew: filters.add("FOCUS_FILTER_RESEARCH")
+    if any(effect in rew for effect in ("add_building_construction", "add_resource", "industrial_capacity")):
+        filters.add("FOCUS_FILTER_INDUSTRY")
+    s += f"        x = {x}\n        y = {y}\n        cost = {max(1, days // 7)}\n        search_filters = {{ {' '.join(sorted(filters))} }}\n"
     if avail: s += f"        available = {{\n            {avail}\n        }}\n"
     s += "        cancel_if_invalid = no\n        continue_if_invalid = yes\n"
     s += f"        ai_will_do = {{\n            factor = {aiw}\n"
@@ -343,10 +407,13 @@ for (i, key, br, pre, excl, avail, rew, flt, icon, aiw) in F:
         ok = " ".join(f"has_game_rule = {{ rule = ktits_mak_paths option = {o} }}" for o in ("DEFAULT", RULE[i]))
         s += f"            modifier = {{\n                factor = 0\n                NOT = {{ OR = {{ {ok} }} }}\n            }}\n"
     s += "        }\n"
-    s += f"        completion_reward = {{\n            if = {{ limit = {{ has_global_flag = ktits_debug }} log = \"KTITS:FOC:[THIS.GetTag]:DONE {fid(i)} integrity=[?{P}integrity]\" }}\n"
+    s += f"        completion_reward = {{\n            hidden_effect = {{ if = {{ limit = {{ has_global_flag = ktits_debug }} log = \"KTITS:FOC:[THIS.GetTag]:DONE {fid(i)} integrity=[?{P}integrity]\" }} }}\n"
+    if i in {"x0", "x3", "ra2", "rd2", "ry2"}:
+        s += "            custom_effect_tooltip = ktits_sov_tt_branch_stage\n"
     s += "".join("            " + l + "\n" for l in rew.rstrip("\n").split("\n") if l) + "        }\n    }\n\n"
     out += s
     add(fid(i), nm); add(fid(i) + "_desc", q(desc))
+ttl("ktits_sov_tt_branch_stage", "Открывает дальнейшие фокусы этого направления")
 w("common/national_focus/ktits_soviet.txt", out + "}\n")
 
 # ---------------- zone branch of the breakaway countries (docs section 14): a branch of the STANDARD focus tree (generic.txt), so the republics keep the standard focuses ----------------
