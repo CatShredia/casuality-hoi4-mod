@@ -1430,7 +1430,7 @@ check("ktits_sov_collapse = {" in _sm and all(f"ktits_sov_release_{t_} = {{" in 
 _war = _sm.split("ktits_sov_war_breakup = {", 1)[1].split("ktits_sov_war_breakup_check = {", 1)[0]
 _war_check = _sm.split("ktits_sov_war_breakup_check = {", 1)[1].split("# the collapse:", 1)[0]
 _war_hooks = (M / "common/on_actions/ktits_soviet_mech_on_actions.txt").read_text(encoding="utf-8")
-check("start_peace_conference" in _war and "winner_scope = ALL loser_scope = LIMITED" in _war and "is_owned_by = MAK is_controlled_by = MAK" in _war and "puppet =" not in _war and len(re.findall(r"\d+ = \{ NOT = \{ is_controlled_by = MAK \} \}", _war_check)) == 40 and "on_state_control_changed" in _war_hooks and "on_daily_MAK" in _war_hooks,
+check("start_peace_conference" in _war and "winner_scope = ALL loser_scope = LIMITED" in _war and "is_owned_by = MAK is_controlled_by = MAK" in _war and "puppet =" not in _war and "GHI = { has_war_with = MAK }" in _war and "set_country_flag = ktits_tmr_cap_MAK" in _war and len(re.findall(r"\d+ = \{ NOT = \{ is_controlled_by = MAK \} \}", _war_check)) == 40 and "on_state_control_changed" in _war_hooks and "on_daily_MAK" in _war_hooks,
       "soviet wartime breakup: 40 western states, controlled releases and peace conference", "soviet wartime breakup: missing control guards, frontier or conference")
 
 ky_unity_tree = _gz.partition("# KTITS_KYTAI_UNITY_BEGIN")[2].partition("# KTITS_KYTAI_UNITY_END")[0]
@@ -1759,7 +1759,7 @@ check(all(term in dmk_actions for term in ("on_startup", "on_monthly", "ktits_dm
 
 for name, title, marker, expected_count in (
     ("csk", "Cossack", "COSSACK", 26), ("clb", "Chelyaba", "CHELYABA", 55), ("soy", "Soy", "SOY", 82),
-    ("tmr", "Tyamov", "TMR", 45), ("fdp", "Deputy Federation", "FDP", 44),
+    ("tmr", "Tyamov", "TMR", 83), ("fdp", "Deputy Federation", "FDP", 44),
 ):
     new_branch = gen.partition(f"# BEGIN KTITS {marker} FOCUSES")[2].partition(
         f"# END KTITS {marker} FOCUSES")[0]
@@ -1851,6 +1851,20 @@ check(all(text in tmr_effects for text in ("start_civil_war", "any_war_participa
       and all(f"ktits_tmr_{decision}" in tmr_decisions for decision in ("ask_aid", "odd_law", "red_goal", "spread_union")),
       "Tyamov: unrest, civil-war participation, union power and ideological decisions are wired",
       "Tyamov: missing political mechanic")
+tmr_occupation = _kz("common/decisions/ktits_tmr_occupation.txt")
+tmr_occupation_effects = _kz("common/scripted_effects/ktits_tmr_tyamstadts.txt")
+tmr_capitulations = _kz("common/on_actions/ktits_tmr_tyamstadts.txt")
+tmr_filters = _kz("common/national_focus/ktits_tmr_tree.txt")
+check(all(f"ktits_tmr_admin_{key}" in tmr_occupation and f"ktits_tmr_state_{key}" in tmr_occupation_effects for key in
+          ("deputies", "starograd", "ladozh", "sibirtat", "kalintop", "razdol", "zavod", "idel", "russian"))
+      and all(f"ktits_tmr_extract_{resource}" in tmr_occupation for resource in ("steel", "aluminium", "oil", "rubber", "tungsten", "chromium"))
+      and "has_resources_amount" in tmr_occupation and "days = 180" in tmr_occupation and "add_resistance = 3" in tmr_occupation
+      and "is_owned_by = GHI is_controlled_by = GHI" in tmr_occupation and "ktits_tmr_divide_soy" in tmr_occupation
+      and all(f"country_exists = {tag}" in tmr_occupation for tag in ("K12", "K13", "K14", "K15", "WRM"))
+      and all(f"set_country_flag = ktits_tmr_cap_{tag}" in tmr_capitulations for tag in ("WRM", "DOS", "MAK"))
+      and all(f"FOCUS_FILTER_KTITS_TMR_{key}" in tmr_filters for key in ("WORLD", "REPUBLIC", "IMPERIUM", "EQUAL", "FOREIGN")),
+      "Tyamov: occupation administrations, resource extraction, guarded Soy partition, capitulation and path filters",
+      "Tyamov: missing occupation, extraction, partition, surrender guard or navigation filter")
 fdp_effects = _kz("common/scripted_effects/ktits_fdp_policy.txt")
 fdp_events = _kz("events/ktits_fdp_events.txt")
 check("ktits_fdp_" in fdp_effects and fdp_events.count("country_event = {") >= 4

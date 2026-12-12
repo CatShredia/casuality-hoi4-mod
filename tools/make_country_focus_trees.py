@@ -22,7 +22,7 @@ COUNTRY_ROOTS = {
     "clb": ("ktits_clb_government", "ktits_clb_industry", "ktits_clb_railways", "ktits_clb_apparatus"),
     "trv": ("ktits_regional_trv_council",),
     "soy": ("ktits_soy_session", "ktits_soy_industry", "ktits_soy_navy", "ktits_soy_army"),
-    "tmr": ("ktits_tmr_edict", "ktits_tmr_industry", "ktits_tmr_forces"),
+    "tmr": ("ktits_tmr_edict", "ktits_tmr_industry", "ktits_tmr_forces", "ktits_tmr_foreign"),
     "fdp": ("ktits_fdp_session", "ktits_fdp_public_works", "ktits_fdp_defense", "ktits_fdp_compacts"),
 }
 LOCAL_POLITICS_SHARED_ROOTS = tuple(root for root in BASE_ROOTS if root != "ktits_pol_root")
@@ -96,7 +96,10 @@ def build(mod):
         else:
             selected = (*BASE_ROOTS, *KYT_ROOTS, *local_roots, REGIONAL_ROOT)
             continuous_y = 1450
-        tree = f"""focus_tree = {{
+        filters = ("search_filter_prios = {\n" + "".join(
+            f"    FOCUS_FILTER_KTITS_TMR_{key} = {950 - i}\n"
+            for i, key in enumerate(("WORLD", "REPUBLIC", "IMPERIUM", "EQUAL", "FOREIGN"))) + "}\n\n") if name == "tmr" else ""
+        tree = filters + f"""focus_tree = {{
     id = ktits_{name}_focus
     country = {{
         factor = 0

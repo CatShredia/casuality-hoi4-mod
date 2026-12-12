@@ -6,12 +6,21 @@ from pathlib import Path
 import lore_data as L
 from make_dmitrov import block, either, when
 from make_regional_focuses import convoys, write
+from tyamov_political_expansion import POLITICAL
+import make_tyamstadts
 
 P = "ktits_tmr_"
 BEGIN, END = "# BEGIN KTITS TMR FOCUSES", "# END KTITS TMR FOCUSES"
 DOC = "Tyamov-Reich-Focus-Tree.md"
 UNREST, PARTY, BALANCE = (P + key for key in ("unrest", "npt", "union_balance"))
 ROUTES = ("world", "republic", "imperium", "equal")
+FILTERS = {
+    "world": ("Всемирный рейх", "war_support_icon.dds"),
+    "republic": ("Тямовская республика", "stability_icon.dds"),
+    "imperium": ("Империумский союз", "autonomy_icon.dds"),
+    "equal": ("Коммунизм по Хрущёву", "congress_icon.dds"),
+    "foreign": ("Внешняя дипломатия", "territory_icon.dds"),
+}
 
 
 def flag(key):
@@ -52,6 +61,7 @@ def build(mod):
     info = L.load_mod(mod)
     tags = {lore: tag for tag, lore in info["tag2lore"].items()}
     reich, soy, fdp, kaz = (tags[key] for key in ("TMR", "SOY", "FDP", "CSL"))
+    sov = tags["SVS"]
     democratic = "has_government = democratic"
     fascist = "has_government = fascism"
     neutral = "has_government = neutrality"
@@ -70,6 +80,9 @@ def build(mod):
     loc = {}
     rows = []
     sections = {}
+    filter_by_section = {"Всемирный рейх": "world", "Тямовская республика": "republic",
+                         "Империумский союз": "imperium", "Коммунизм по Хрущёву": "equal",
+                         "Внешняя дипломатия": "foreign"}
 
     def develop(kind, amount=1, on_coast=False):
         shared = f"add_extra_state_shared_building_slots = {amount} " if kind in {"industrial_complex", "arms_factory", "dockyard"} else ""
@@ -88,6 +101,9 @@ def build(mod):
         fid = P + key
         loc[fid], loc[fid + "_desc"] = title, desc
         fields = [f"id = {fid}", f"icon = GFX_goal_generic_{icon}", f"x = {x}", f"y = {y}", f"cost = {days // 7}"]
+        filter_key = key if key in ROUTES else filter_by_section.get(section)
+        if filter_key:
+            fields.append(f"search_filters = {{ FOCUS_FILTER_POLITICAL FOCUS_FILTER_KTITS_TMR_{filter_key.upper()} }}")
         fields.append(block("prerequisite", f"focus = {P + parent}") if parent else block("allow_branch", f"original_tag = {reich}"))
         if gate:
             fields += [block("available", gate), "cancel_if_invalid = yes", "continue_if_invalid = no"]
@@ -122,7 +138,7 @@ def build(mod):
         ("imperium", "Империумский проект", 126, "Делегация готовит брачное предложение Священному-Архо-Казуалу.",
          "+40 ПВ", "add_political_power = 40"),
         ("equal", "Пересмотреть ведомости собственности", 136, "Ахтямов поручает переписать заводы и склады на единое ведомство.",
-         "+10 п. п. популярности коммунизма", "add_popularity = { ideology = communism popularity = 0.10 }"),
+         "+10 п. п. популярности коммунизма; +0,10 в день до прихода к власти или 1095 дней", "add_popularity = { ideology = communism popularity = 0.10 } add_timed_idea = { idea = ktits_tmr_red_support days = 1095 }"),
     )
     for key, title, x, desc, summary, reward in choices:
         focus(routes, key, title, 35, desc, summary, reward, x, 8, "edict", ruler + " has_civil_war = no has_war = no",
@@ -191,6 +207,58 @@ def build(mod):
         ("planned_army", "Объединённые склады армии", 35, "Штабы сводят нормы армейских запасов по округам.",
          "600 пехотного снаряжения и 15 опыта армии", equipment("infantry_equipment_1", 600) + " army_experience = 15", red),
     ))
+    route_sections = {"world": campaigns, "republic": republic, "imperium": imperial, "equal": communist}
+    for route, group in POLITICAL.items():
+        existing = 1 + len(sections[route_sections[route]])
+        assert len(group) == existing, (route, len(group), existing)
+    route_gates = {"ruler": ruler, "won": won, "independent": won + " is_subject = no",
+                   "union": has_union, "refused": flag("marriage_refused"), "red": red}
+    rewards = {
+        "pp": ("+35 ПВ", "add_political_power = 35"),
+        "stab": ("+2 п. п. стабильности", "add_stability = 0.02"),
+        "war": ("+3 п. п. поддержки войны", "add_war_support = 0.03"),
+        "army": ("+10 опыта армии", "army_experience = 10"),
+        "party": ("+5 влияния НПТ", change(PARTY, 5)),
+        "balance": ("Баланс двора +5 к Рейху", change(BALANCE, 5)),
+        "infra": ("+1 инфраструктура в столице", develop("infrastructure")),
+        "research": ("Бонус +50% к промышленности", bonus("equal_standards", "industry")),
+    }
+    for route, group in POLITICAL.items():
+        for key, parent, x, y, title, desc, reward_key, gate_key in group:
+            summary, reward = rewards[reward_key]
+            gate = route_gates[gate_key] + (" " + capital if reward_key == "infra" else "")
+            focus(route_sections[route], key, title, 35, desc, summary, reward, x, y, parent, gate)
+    foreign = "Внешняя дипломатия"
+    focus(foreign, "foreign", "Ведомство внешних дел", 35, "Дипломаты Рейха готовят доклад об отношениях с соседними странами.",
+          "+35 ПВ; открывает дипломатический выбор", "add_political_power = 35", 176, 7)
+    focus(foreign, "foreign_peace", "Мирное сосуществование", 70, "Послы предлагают соседям решать разногласия за столом переговоров.",
+          "+3 п. п. стабильности", "add_stability = 0.03", 172, 8, "foreign", exclusive=("foreign_expansion",))
+    focus(foreign, "foreign_expansion", "Курс присоединения", 70, "Правительство готовит планы присоединения и послевоенного управления.",
+          "Открывает цели войны и послевоенные администрации", "add_war_support = 0.03", 180, 8, "foreign", exclusive=("foreign_peace",))
+    focus(foreign, "foreign_contacts", "Переговоры с соседями", 35, "Пограничные делегации согласуют встречи и порядок обмена.",
+          "+50 ПВ", "add_political_power = 50", 172, 9, "foreign_peace")
+    for key, title, desc, target, x in (
+        ("foreign_soy", "Требования к Соевой", "Послы Рейха передают Поридж-Сити требования о присоединении.", soy, 176),
+        ("foreign_fdp", "Требования к Федерации", "Дипломаты представляют Федерации требования Барбинсберга.", fdp, 180),
+        ("foreign_sov", "Требования к Союзу", "Канцелярия передаёт Советскому Союзу требования Рейха.", sov, 184),
+    ):
+        focus(foreign, key, title, 70, desc, "Цель войны на аннексию", f"create_wargoal = {{ type = annex_everything target = {target} }}",
+              x, 9, "foreign_expansion", clean_war(target))
+    for key, title, desc, target, x, summary in (
+        ("foreign_soy_division", "Раздел Соевой Республики", "Ведомства готовят отдельные администрации для соевых областей.", soy, 176,
+         "Открывает решение разделить подконтрольную Соевую на марионетки"),
+        ("foreign_fdp_admin", "Тямштадт Федерации", "Рейх готовит управление территориями Федерации Депутатов.", fdp, 180,
+         "Открывает администрацию Федерации Депутатов"),
+        ("foreign_sov_admin", "Тямштадты Союза", "Ведомства распределяют советские территории между оккупационными округами.", sov, 184,
+         "Открывает администрации на советских территориях"),
+    ):
+        focus(foreign, key, title, 70, desc, summary, "add_political_power = 25",
+              x, 10, "foreign_expansion", flag("cap_" + target))
+    for key, (title, _) in FILTERS.items():
+        loc["FOCUS_FILTER_KTITS_TMR_" + key.upper()] = title
+    write(mod, "interface/ktits_tmr_focus_filters.gfx", "spriteTypes = {\n" + "".join(
+        f' spriteType = {{ name = "GFX_FOCUS_FILTER_KTITS_TMR_{key.upper()}" textureFile = "gfx/interface/focusview/filter/{texture}" }}\n'
+        for key, (_, texture) in FILTERS.items()) + "}\n")
     economy = "Промышленность и образование"
     focus(economy, "industry", "Промышленная перепись Барбинсберга", 35, "Инженеры сверяют станки и заказы крупных городов.",
           "+35 ПВ", "add_political_power = 35", 148, 7, icon="production")
@@ -243,6 +311,7 @@ def build(mod):
         end = original.rindex("}")
         updated = original[:end] + content + original[end:]
     tree.write_text(updated, encoding="utf-8", newline="\n")
+    make_tyamstadts.build(mod, info, tags, loc)
     mechanics(mod, loc, tags, ruler, has_union, can_marry, civil, fire)
     print(f"Tyamov Reich: {len(rows)} national focuses and four political courses")
     return sections
@@ -314,6 +383,7 @@ def mechanics(mod, loc, tags, ruler, has_union, can_marry, civil, fire):
     promote_character = {{ character = {P}red_leader ideology = marxism }}
     remove_ideas = {P}madness
     remove_ideas = {P}party_power
+    remove_ideas = {P}red_support
     add_ideas = {P}equal_order
 }}
 {P}casual = {{
@@ -335,6 +405,7 @@ def mechanics(mod, loc, tags, ruler, has_union, can_marry, civil, fire):
     on_startup = {{ effect = {{ {reich} = {{ {P}startup = yes }} }} }}
     on_monthly = {{ effect = {{ {when(f'tag = {reich}', f'{P}monthly = yes')} }} }}
     on_daily = {{ effect = {{ {when(f'tag = {reich} {civil} country_exists = {reb}', f'{P}war_score = yes')} }} }}
+    on_ruling_party_change = {{ effect = {{ {when(f'original_tag = {reich} has_government = communism has_idea = {P}red_support', f'remove_ideas = {P}red_support')} }} }}
     on_civil_war_end = {{ effect = {{
         {when(republic_leader + f" FROM = {{ original_tag = {reich} }}", f'{P}civil_won = yes')}
         {when(party_victor, f"clr_country_flag = {P}civil_active set_variable = {{ var = {UNREST} value = 35 }} "
@@ -450,6 +521,7 @@ def mechanics(mod, loc, tags, ruler, has_union, can_marry, civil, fire):
     for key, title, desc, modifier in (
         ("madness", "Безумный вождь", "Округа получают распоряжения прежде, чем успевают исполнить прежние.", "stability_factor = -0.07 political_power_factor = -0.10"),
         ("party_power", "Партийные штабы", "Секретари держат собственные ведомости заводов и мобилизации.", "industrial_capacity_factory = 0.10 mobilization_speed = 0.05"),
+        ("red_support", "Агитация уравниловки", "Сторонники нового курса разъясняют единую ведомость на собраниях в округах.", "communism_drift = 0.10"),
         ("carton", "Санитарный указ", "Окружные комиссии отправляют часть личного состава на новые проверки.", "conscription_factor = -0.10"),
         ("closed_shift", "Простой заводских смен", "Мастера ждут разрешения снова открыть цеха.", "industrial_capacity_factory = -0.08"),
         ("cattle_supply", "Договоры армейских хозяйств", "Снабженцы распределяют излишки ферм между складами.", "supply_consumption_factor = -0.05"),
@@ -503,6 +575,9 @@ def write_docs(sections):
         "- **Республиканская война.** Барбинсберг остаётся за сторонниками Ахтямова при старте войны. НПТ поднимает фашистскую сторону с долей 45%. Демократии получают отдельное предложение вступить в эту войну. Последний замер в продолжающемся конфликте проверяет, превысил ли Ахтямов вклад в 40%, и выбирает крупнейшего согласившегося помощника с точностью до 1 п. п. При равном округлённом вкладе используется первый результат обхода. При победе и вкладе выше 40% республика суверенна. При меньшем или равном вкладе она становится марионеткой помощника с положительным вкладом, если такой есть. Возможны подчинение и требования независимости. Игровая проверка момента замера ещё нужна.",
         "- **Империумский союз.** Правитель Казуалии отвечает на династическое предложение. Отказ даёт Рейху цель подчинения. Согласие создаёт личную унию под названием «Империумский союз», оставляя Казуалии собственный тег и территорию в подчинении Рейха. Влияние двора начинается с 50. От 65 действует +5% выпуска заводов, до 35 включительно действует +5% стабильности. Решения за 30 ПВ меняют баланс на 10. Посольства за 40 ПВ один раз дают стране +3 п. п. популярности фашизма и +5 Казуальности.",
         "- **Коммунизм по Хрущёву.** Ахтямов меняет строй и получает дух с −5% требования к потребительским товарам и −5% выпуска заводов. Поздняя ветка даёт решения на оправдания против независимых коммунистических правительств вне общего альянса.",
+        "- **Поддержка выбранной партии.** После выбора коммунистического пути поддержка коммунизма растёт на +0,10 в день до прихода к власти или 1095 дней. На остальных путях выбранная группа уже находится у власти, либо переворот немедленно устанавливает новый строй.",
+        "- **Внешняя дипломатия.** Мирное сосуществование и курс присоединения взаимоисключаются. После капитуляции Соевой Рейх может разделить удерживаемые земли на марионетки; после капитуляции Федерации или СССР — организовать оккупационные округа и добывать ресурсы. Подробности и ограничения: [Тямштадты](../mechanics/Tyamstadts.md).",
+        "- Каждая из четырёх политических веток удвоена: новые фокусы развивают партийные институты, республиканские хозяйства, общий двор и уравниловку. Названия, описания и награды придуманы при реализации.",
         "",
     ]
     titles = {key: title for group in sections.values() for key, title, *_ in group}

@@ -112,7 +112,10 @@ eff += "}\n\n"
 add("ktits_sov_republics_faction", "Содружество республик", "Commonwealth of Republics")
 # Wartime breakup must not use the normal release helper: that helper transfers
 # owned states even when an enemy controls them and makes the republic a puppet.
-eff += f"{P}war_breakup = {{\n    set_country_flag = {P}war_breakup_done\n    set_country_flag = {P}collapsed\n"
+eff += (f"{P}war_breakup = {{\n    set_country_flag = {P}war_breakup_done\n    set_country_flag = {P}collapsed\n"
+        # A forced peace conference can end the Soviet war without firing the
+        # normal on_capitulation hook. Count it as defeat for an enemy Reich.
+        f"    if = {{ limit = {{ country_exists = GHI GHI = {{ has_war_with = {SOV} }} }} GHI = {{ set_country_flag = ktits_tmr_cap_{SOV} }} }}\n")
 for t in TAGS:
     eligible = " ".join(f"{sid} = {{ is_owned_by = {SOV} is_controlled_by = {SOV} }}" for sid in STATES[t])
     eff += (f"    if = {{\n        limit = {{ OR = {{ NOT = {{ country_exists = {t} }} {t} = {{ is_subject_of = {SOV} }} }} OR = {{ {eligible} }} }}\n"

@@ -160,7 +160,7 @@ PERSONALITY_LABEL = {"schizo": "Шиз", "soft": "Мягкий коммунис�
 PATH_IDEOLOGY = {"r1": "democratic", "m1": "communism", "t1": "communism", "k1": "casuality", "f1": "fascism"}
 PATH_SUPPORT = {"democratic": "демократического", "communism": "коммунистического", "casuality": "казуального", "fascism": "фашистского", "theology": "теологического"}
 for _ideology, _label in PATH_SUPPORT.items():
-    SP[f"{P}sp_path_{_ideology}"] = (f"Агитация {_label} курса", "Сторонники выбранного курса объясняют гражданам свою программу и собирают поддержку.", {f"{_ideology}_drift": 0.10})
+    SP[f"{P}sp_path_{_ideology}"] = (f"Агитация {_label} курса", f"Сторонники {_label} курса объясняют гражданам свою программу и собирают поддержку.", {f"{_ideology}_drift": 0.10})
 def path_support(ideology):
     # Timed idea expires independently after 1095 days; the change hook below
     # removes it sooner if the promoted ideology takes power.
